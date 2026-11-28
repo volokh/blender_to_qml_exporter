@@ -7,14 +7,14 @@ from bpy.props import FloatProperty, StringProperty, PointerProperty, FloatVecto
 
 class QMLHatchProperties(PropertyGroup):
     stepPositiveSound: StringProperty(
-        name="Positive step sound",
+        name="Initial step sound",
         default="",
         subtype='FILE_PATH',
         description="Optional movement sound URL or audio file; plays only while the control moves"
     )
 
     stepNegativeSound: StringProperty(
-        name="Negative step sound",
+        name="Final step sound",
         default="",
         subtype='FILE_PATH',
         description="Optional movement sound URL or audio file; plays only while the control moves"
@@ -41,14 +41,14 @@ class QMLHatchProperties(PropertyGroup):
 
 class OBJECT_OT_add_qml_hatch(Operator):
     stepPositiveSound: StringProperty(
-        name="Positive step sound",
+        name="Initial step sound",
         default="",
         subtype='FILE_PATH',
         description="Optional movement sound URL or audio file; plays only while the control moves"
     )
 
     stepNegativeSound: StringProperty(
-        name="Negative step sound",
+        name="Final step sound",
         default="",
         subtype='FILE_PATH',
         description="Optional movement sound URL or audio file; plays only while the control moves"
