@@ -51,10 +51,8 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
     node['label'] = '"text"'
     node['binding'] = 'customNode.amount * 2'
     node['boundAmount'] = 1.0
-    node['self.boundAmount'] = 'customNode.amount'
     node['options'] = {'label': 'literal', 'count': 2}
     node['values'] = [1, 2, 3]
-    node['objectName'] = '"plainOverride"'
     node['self.objectName'] = '"explicitOverride"'
     node['self.position'] = 'Qt.vector3d(4, 5, 6)'
     node['booleans'] = {'internal': True}
@@ -70,7 +68,7 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
         'property int count: 3', 'property real amount: 1.25',
         'property bool active: true', 'property var label: "text"',
         'property var binding: customNode.amount * 2',
-        'property real boundAmount: customNode.amount',
+        'property real boundAmount: 1.0',
         'property var options: ({"label": "literal", "count": 2})',
         'property var values: [1, 2, 3]',
         'objectName: "explicitOverride"', 'position: Qt.vector3d(4, 5, 6)',
@@ -94,15 +92,14 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
     rheostat['change_step'] = [10.0, 20.0, 30.0]
     rheostat['change_duration'] = 1500.0
     rheostat['step'] = 0.5
-    rheostat['hover_text'] = 'Original hover text'
+    rheostat['hover_text'] = '`Original hover text`'
     rheostat['value_out'] = '{\n    const text = "}";\n    target.value = value;\n}'
     rheostat['self.id'] = 'myControl'
-    rheostat['self.value'] = 'customNode.amount'
     rheostat['self.onValueChanged'] = '{ target.value = value * 2; }'
     rheostat['customValue'] = 2.5
     rheostat['minValue'] = 1.5
     text = exported(exporter, rheostat)
-    assert 'id: myControl' in text and 'value: customNode.amount' in text, text
+    assert 'id: myControl' in text and 'value: 2.0' in text, text
     assert len(re.findall(r'^\s*value:', text, re.MULTILINE)) == 1, text
     assert 'minValue: 1.5' in text and 'maxValue: 3.0' in text, text
     assert len(re.findall(r'^\s*minValue:', text, re.MULTILINE)) == 1, text
@@ -148,7 +145,7 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
             'initial_value': 1.0, 'rotate': True, 'hover_text': 'Gauge text',
             'value_in': 'customNode.amount',
         }),
-        ('Qml.HoverableMatSwitcher', {}),
+        ('Qml.MaterialSwitcher', {}),
         ('Qml.PropertyAnimation', {
             'property': 'eulerRotation', 'properties': '', 'duration': '2500',
             'from': '0', 'to': '360', 'easing.type': 'InOutQuad',

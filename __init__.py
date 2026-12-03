@@ -724,7 +724,7 @@ class BalsamExporter:
             reserved = {
                 'children', 'data', 'default', 'eulerRotation', 'id', 'objectName',
                 'enabled', 'opacity', 'parent', 'position', 'property', 'rotation', 'scale',
-                'visible', 'x', 'y', 'z',
+                'visible', 'x', 'y', 'z'
             }
             if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', key) and key not in reserved:
                 return key
@@ -1100,7 +1100,12 @@ class BalsamExporter:
 
     def _object_custom_properties(self, obj):
         source = self._object_property_sources.get(obj)
-        return source if source is not None else custom_properties(obj)
+        properties = source if source is not None else custom_properties(obj)
+        for key in properties:
+            if key.startswith('self.') and key[5:] in properties:
+                raise ValueError(f"{obj.name}: custom properties {key[5:]!r} and {key!r} "
+                                 "cannot both be present")
+        return properties
 
     @contextmanager
     def _authored_object_properties(self, obj):
@@ -1130,10 +1135,9 @@ class BalsamExporter:
         is_collection = obj.instance_type == 'COLLECTION' and obj.instance_collection
         shipmate_properties = shipmate_custom_property_names(obj) or set()
         overrides = {}
-        # Explicit self bindings win when both spellings address the same member.
-        for key, value in sorted(properties.items(), key=lambda item: item[0].startswith('self.')):
+        for key, value in properties.items():
             explicit = key.startswith('self.')
-            if not explicit and key in shipmate_properties:
+            if key in shipmate_properties:
                 continue
             if is_collection and not explicit:
                 continue

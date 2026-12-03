@@ -130,14 +130,18 @@ and speakers:
 The `self.` prefix assigns an existing QML member instead of declaring a property.
 An existing generated binding or declaration with the same name is updated, not
 duplicated; nested child objects are not affected. An unprefixed property also
-replaces an existing generated value if its name already exists. If both spellings
-are present, the explicit `self.` value wins.
+replaces an existing generated value if its name already exists. An object cannot
+have both `name` and `self.name` custom properties: export raises an error naming
+the object and both conflicting keys. This also applies to dotted names.
 
 Existing custom properties owned by a Shipmate control (such as `qml_type`,
 `value`, `change_step`, or animation `easing.type`) keep their original exporter
-logic and are not exported a second time. Use `self.value`, for example, to
-explicitly override the final QML value without changing the control's Blender
-settings.
+logic and are not exported a second time. A `self.*` property may override a
+generated QML member only if the corresponding unprefixed custom property is
+absent. Registered names are matched exactly: a `self.*` key is reserved only
+when the control exporter explicitly owns that spelling. For example, switcher
+`self.active` is handled by its specialized exporter, while unrelated `self.*`
+properties are emitted normally.
 
 Strings are raw QML expressions: include quotes yourself for string literals.
 Blank expressions, invalid property names, non-finite numeric values, and invalid
@@ -340,16 +344,16 @@ rotation, independently of parent transforms and collection offsets. Components
 below `1e-5` are treated as zero when deciding whether to emit them.
 
 Shipmate EMPTY markers recursively export their Blender children inside their
-QML component block. For example, parent a `Qml.HoverableMatSwitcher` EMPTY to
-a `Qml.Rheostat` EMPTY to nest `LM.HoverableMaterialSwitcher` inside
+QML component block. For example, parent a `Qml.MaterialSwitcher` EMPTY to
+a `Qml.Rheostat` EMPTY to nest `LM.MaterialSwitcher` inside
 `LM.RheostatButton`. Hidden-render children and their subtrees remain excluded.
 
 **Add → Shipmate → Qml.NodeSwitcher** creates an EMPTY exported as
 `LM.NodeSwitcher { view: parent }`, including when nested beneath another
-Shipmate marker or inside a linked collection. Manually authored
-`qml_type = QML.NodeSwitcher` is also recognized. Use `self.activated` for the
-activation value or binding, and `self.view` to override the default target.
-Other custom properties follow the object-property rules above.
+Shipmate marker or inside a linked collection. Its `self.active` property exports
+as `active`; on `Qml.MaterialSwitcher` it exports as `activated`. Use
+`self.view` to override the default target. Other custom properties follow the
+object-property rules above.
 
 ## Import a Qt mesh into Blender
 

@@ -32,10 +32,10 @@ def empty(name, parent=None, qml_type=None):
 
 parent = empty('ControlParent')
 control = empty('NestedRheostat', parent, 'Qml.Rheostat')
-hover = empty('HoverChild', control, 'Qml.HoverableMatSwitcher')
+hover = empty('HoverChild', control, 'Qml.MaterialSwitcher')
 empty('HoverGrandchild', hover)
 empty('ControlSibling', control)
-hidden = empty('HiddenHover', control, 'Qml.HoverableMatSwitcher')
+hidden = empty('HiddenHover', control, 'Qml.MaterialSwitcher')
 hidden.hide_render = True
 empty('HiddenGrandchild', hidden)
 empty('LeafRheostat', parent, 'Qml.Rheostat')
@@ -63,17 +63,17 @@ with tempfile.TemporaryDirectory(prefix='blender-shipmate-children-') as folder:
             stack.pop()
     assert not stack, text
     assert ancestors['HoverGrandchild'] == [
-        'Node', 'LM.RheostatButton', 'LM.HoverableMaterialSwitcher', 'Node',
+        'Node', 'LM.RheostatButton', 'LM.MaterialSwitcher', 'Node',
     ], text
     assert ancestors['ControlSibling'] == ['Node', 'LM.RheostatButton', 'Node'], text
-    assert text.count('LM.HoverableMaterialSwitcher {') == 1, text
+    assert text.count('LM.MaterialSwitcher {') == 1, text
     assert 'HiddenGrandchild' not in text, text
     assert text.count("objectName: 'LeafRheostat'") == 1, text
     for name in ['HoverGrandchild', 'ControlSibling']:
         assert text.count('objectName: "' + name + '"') == 1, text
     assert exporter.export() == {'FINISHED'}
     exported = '\n'.join(path.read_text() for path in Path(folder).glob('*.qml'))
-    assert exported.count('LM.HoverableMaterialSwitcher {') == 1, exported
+    assert exported.count('LM.MaterialSwitcher {') == 1, exported
     assert 'import LogicModule as LM' in exported
     assert 'HoverGrandchild' in exported
 
@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='blender-linked-shipmate-children-') as 
     rheostat['qml_type'] = 'Qml.Rheostat'
     rheostat.parent = housing
     hover = bpy.data.objects.new('HoverSwitcher', None)
-    hover['qml_type'] = 'Qml.HoverableMatSwitcher'
+    hover['qml_type'] = 'Qml.MaterialSwitcher'
     hover.parent = rheostat
     for obj in [housing, rheostat, hover]:
         collection.objects.link(obj)
@@ -117,10 +117,10 @@ with tempfile.TemporaryDirectory(prefix='blender-linked-shipmate-children-') as 
     assert len(qml_files) >= 2, [path.name for path in qml_files]
     component = (output / 'LinkedControls.qml').read_text()
     assert component.index('LM.RheostatButton {') < component.index(
-        'LM.HoverableMaterialSwitcher {'), component
+        'LM.MaterialSwitcher {'), component
     rheostat_block = component.split('LM.RheostatButton {', 1)[1].split(
-        'LM.HoverableMaterialSwitcher {', 1)[0]
-    assert 'LM.HoverableMaterialSwitcher' not in rheostat_block
+        'LM.MaterialSwitcher {', 1)[0]
+    assert 'LM.MaterialSwitcher' not in rheostat_block
     assert 'view: parent' in component
 
 print('LINKED_SHIPMATE_CHILDREN_EXPORT_TESTS_OK')

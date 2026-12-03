@@ -4,7 +4,7 @@ from bpy.types import Operator, Menu
 from .qt_hatch import qml_hatch_register, qml_hatch_unregister, is_qml_hatch, export_qml_hatch, OBJECT_OT_add_qml_hatch
 from .qt_rheostat import qml_rheostat_register, qml_rheostat_unregister, is_qml_rheostat, export_qml_rheostat, OBJECT_OT_add_qml_rheostat
 from .qt_animated_gauge import qml_animated_gauge_register, qml_animated_gauge_unregister, is_qml_animated_gauge, export_qml_animated_gauge, OBJECT_OT_add_qml_animated_gauge
-from .qt_hoverable_mat_switcher import qml_hoverable_mat_switcher_register, qml_hoverable_mat_switcher_unregister, is_qml_hoverable_mat_switcher, export_qml_hoverable_mat_switcher, OBJECT_OT_add_qml_hoverable_mat_switcher
+from .qt_material_switcher import qml_material_switcher_register, qml_material_switcher_unregister, is_qml_material_switcher, export_qml_material_switcher, OBJECT_OT_add_qml_material_switcher
 from .qt_node_switcher import qml_node_switcher_register, qml_node_switcher_unregister, is_qml_node_switcher, export_qml_node_switcher, OBJECT_OT_add_qml_node_switcher
 
 from .qt_property_animation import (
@@ -30,8 +30,8 @@ SHIPMATE_CUSTOM_PROPERTIES = {
         'qml_type', 'change_grade', 'change_step', 'change_duration', 'grade',
         'hover_text', 'value', 'initial_value', 'rotate', 'value_in',
     },
-    'Qml.HoverableMatSwitcher': {'qml_type'},
-    'Qml.NodeSwitcher': {'qml_type'},
+    'Qml.MaterialSwitcher': {'qml_type', 'active', 'self.active'},
+    'Qml.NodeSwitcher': {'qml_type', 'active', 'self.active'},
     'Qml.PropertyAnimation': set(PROPERTY_ANIMATION_DEFAULTS),
 }
 
@@ -67,8 +67,8 @@ class VIEW3D_MT_shipmate_add(Menu):
             icon='ANIM',
         )
         layout.operator(
-            OBJECT_OT_add_qml_hoverable_mat_switcher.bl_idname,
-            text="Qml.HoverableMatSwitcher",
+            OBJECT_OT_add_qml_material_switcher.bl_idname,
+            text="Qml.MaterialSwitcher",
             icon='ANIM',
         )
         layout.operator(
@@ -88,8 +88,8 @@ def export_shipmate(obj, context: ShipmateExportContext):
         lines_ = export_qml_rheostat(obj, context)
     elif is_qml_animated_gauge(obj):
         lines_ = export_qml_animated_gauge(obj, context)
-    elif is_qml_hoverable_mat_switcher(obj):
-        lines_ = export_qml_hoverable_mat_switcher(obj, context)
+    elif is_qml_material_switcher(obj):
+        lines_ = export_qml_material_switcher(obj, context)
     elif is_qml_node_switcher(obj):
         lines_ = export_qml_node_switcher(obj, context)
 
@@ -107,7 +107,7 @@ def shipmate_register():
     qml_rheostat_register()
     qml_animated_gauge_register()
     qml_property_animation_register()
-    qml_hoverable_mat_switcher_register()
+    qml_material_switcher_register()
     qml_node_switcher_register()
     bpy.utils.register_class(VIEW3D_MT_shipmate_add)
     bpy.types.VIEW3D_MT_add.append(draw_shipmate_menu)
@@ -117,7 +117,7 @@ def shipmate_unregister():
     bpy.types.VIEW3D_MT_add.remove(draw_shipmate_menu)
     bpy.utils.unregister_class(VIEW3D_MT_shipmate_add)
     qml_node_switcher_unregister()
-    qml_hoverable_mat_switcher_unregister()
+    qml_material_switcher_unregister()
     qml_property_animation_unregister()
     qml_animated_gauge_unregister()
     qml_rheostat_unregister()

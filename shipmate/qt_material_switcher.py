@@ -4,7 +4,7 @@ from bpy.types import Operator, Menu, Panel, PropertyGroup
 from bpy.props import FloatProperty, StringProperty, PointerProperty, FloatVectorProperty
 
 
-class QMLHoverableMatSwitcherProperties(PropertyGroup):
+class QMLMaterialSwitcherProperties(PropertyGroup):
     # stepPositiveSound: StringProperty(
     #    name="Positive step sound",
     #    default="",
@@ -19,10 +19,16 @@ class QMLHoverableMatSwitcherProperties(PropertyGroup):
     #    description="Optional movement sound URL or audio file; plays only while the control moves"
     # )
 
-    qml_type: StringProperty(
-        name="QML Type",
-        default="Qml.HoverableMatSwitcher",
-        options={'HIDDEN'}
+    #qml_type: StringProperty(
+    #    name="QML Type",
+    #    default="Qml.MaterialSwitcher",
+    #    options={'HIDDEN'}
+    #)
+
+    active: StringProperty(
+        name='Active',
+        default='',
+        description='Active'
     )
 
     # final_rotation: FloatVectorProperty(
@@ -38,7 +44,7 @@ class QMLHoverableMatSwitcherProperties(PropertyGroup):
     # )
 
 
-class OBJECT_OT_add_qml_hoverable_mat_switcher(Operator):
+class OBJECT_OT_add_qml_material_switcher(Operator):
     # stepPositiveSound: StringProperty(
     #    name="Positive step sound",
     #    default="",
@@ -53,9 +59,9 @@ class OBJECT_OT_add_qml_hoverable_mat_switcher(Operator):
     #    description="Optional movement sound URL or audio file; plays only while the control moves"
     # )
 
-    bl_idname = "object.add_qml_hoverable_mat_switcher"
-    bl_label = "Qml.HoverableMatSwitcher"
-    bl_description = "Add a Qml.HoverableMatSwitcher marker object"
+    bl_idname = "object.add_qml_material_switcher"
+    bl_label = "Qml.MaterialSwitcher"
+    bl_description = "Add a Qml.MaterialSwitcher marker object"
     bl_options = {'REGISTER', 'UNDO'}
 
     # final_rotation: FloatVectorProperty(
@@ -70,11 +76,16 @@ class OBJECT_OT_add_qml_hoverable_mat_switcher(Operator):
     #    description="Position in meters for finalPosition"
     # )
 
-    qml_type: StringProperty(
-        name="QML Type",
-        default="Qml.HoverableMatSwitcher"
-    )
+    # qml_type: StringProperty(
+    #    name="QML Type",
+    #    default="Qml.MaterialSwitcher"
+    # )
 
+    active: StringProperty(
+        name='Active',
+        default='',
+        description='Active'
+    )
     # hover_text: StringProperty(
     #    name="Hover text",
     #    default="Hatch",
@@ -92,20 +103,20 @@ class OBJECT_OT_add_qml_hoverable_mat_switcher(Operator):
     # )
 
     def execute(self, context):
-        empty = bpy.data.objects.new("Qml.HoverableMatSwitcher", None)
+        empty = bpy.data.objects.new("Qml.MaterialSwitcher", None)
         empty.empty_display_type = 'PLAIN_AXES'
         empty.empty_display_size = 0.25
 
         context.collection.objects.link(empty)
         empty.location = context.scene.cursor.location
 
-        # empty.qml_hoverable_mat_switcher.qml_type = "Qml.HoverableMatSwitcher"
+        # empty.qml_material_switcher.qml_type = "Qml.MaterialSwitcher"
         # empty.qml_hatch.open_rotation = self.open_rotation
 
         # empty["stepPositiveSound"] = self.stepPositiveSound
         # empty["stepNegativeSound"] = self.stepNegativeSound
-        empty["qml_type"] = self.qml_type
-        # empty["final_rotation"] = self.final_rotation
+        empty["qml_type"] = "Qml.MaterialSwitcher"
+        empty["self.active"] = self.active
         # empty["final_position"] = self.final_position
         # empty["hover_text"] = self.hover_text
         # empty["value_out"] = self.value_out
@@ -120,9 +131,9 @@ class OBJECT_OT_add_qml_hoverable_mat_switcher(Operator):
         return {'FINISHED'}
 
 
-class OBJECT_PT_qml_hoverable_mat_switcher(Panel):
-    bl_label = "QML HoverableMatSwitcher"
-    bl_idname = "OBJECT_PT_qml_hoverable_mat_switcher"
+class OBJECT_PT_qml_material_switcher(Panel):
+    bl_label = "QML MaterialSwitcher"
+    bl_idname = "OBJECT_PT_qml_material_switcher"
     bl_space_type = 'PROPERTIES'
     bl_region_type = 'WINDOW'
     bl_context = "object"
@@ -130,14 +141,14 @@ class OBJECT_PT_qml_hoverable_mat_switcher(Panel):
     @classmethod
     def poll(cls, context):
         obj = context.object
-        return obj is not None and obj.get("qml_type", "") == "Qml.HoverableMatSwitcher"
+        return obj is not None and obj.get("qml_type", "") == "Qml.MaterialSwitcher"
 
     def draw(self, context):
         layout = self.layout
         obj = context.object
 
         layout.prop(obj, '["qml_type"]', text='Qml Type')
-        # layout.prop(obj, '["final_rotation"]', text='Final Rotation')
+        layout.prop(obj, '["self.active"]', text='Active')
         # layout.prop(obj, '["final_position"]', text='Final Position')
         # layout.prop(obj, '["hover_text"]', text='Hover Text')
         # layout.prop(obj, '["value_out"]', text='Output')
@@ -157,18 +168,14 @@ class OBJECT_PT_qml_hoverable_mat_switcher(Panel):
 
 
 classes = (
-    QMLHoverableMatSwitcherProperties,
-    OBJECT_OT_add_qml_hoverable_mat_switcher,
-    OBJECT_PT_qml_hoverable_mat_switcher,
+    QMLMaterialSwitcherProperties,
+    OBJECT_OT_add_qml_material_switcher,
+    OBJECT_PT_qml_material_switcher,
 )
 
 
-def is_qml_hoverable_mat_switcher(obj):
-    return obj.type == 'EMPTY' and obj.get("qml_type", "") == "Qml.HoverableMatSwitcher"
-
-
-def I(n):
-    return "    " * n
+def is_qml_material_switcher(obj):
+    return obj.type == 'EMPTY' and obj.get("qml_type", "") == "Qml.MaterialSwitcher"
 
 
 '''
@@ -177,10 +184,6 @@ def qml_hatch_final_rotation(obj):
 
 def qml_hatch_final_position(obj):
     return tuple(obj.get("final_position", (0., 0., 0.)))
-
-
-def qml_hatch_hover_text(obj):
-    return obj.get("hover_text", "")
 
 
 def qml_hatch_output_value(obj):
@@ -206,32 +209,32 @@ def set_step_neg_sound(obj, value):
     obj["stepNegativeSound"] = value
 
 
-def qt_pos(value):
-    """Blender Z-up → Qt Y-up coordinate conversion."""
-    """Blender (X right, Y fwd, Z up)  →  Qt Quick 3D (X right, Y up, -Z fwd)"""
-
-    value_ = tuple(value)
-    return (value_[0], value_[2], -value_[1])
-
 '''
 
 
-def export_qml_hoverable_mat_switcher(obj, context: ShipmateExportContext):
-    d = context.depth
+def qml_active(obj):
+    return obj.get("self.active", None)
+
+
+def export_qml_material_switcher(obj, context: ShipmateExportContext):
+    def I(n):
+        return "    " * n
+
+    d_ = context.depth
     parent_ = obj.parent if obj.parent is not None else obj
     # rigid_body_ = getattr(parent_, "rigid_body", None)
-    lines = [f'{I(d)}LM.HoverableMaterialSwitcher {{',
+    lines = [f'{I(d_)}LM.MaterialSwitcher {{',
              # f'{I(d+1)}id: {nid}',
-             # f'{I(d + 1)}view: parent',
-             # f'{I(d+1)}picker.parent: {"node" if rigid_body_ is None else "parent"}',
-             # f'{I(d+1)}picker.pickObject: {"node" if rigid_body_ is None else "parent"}',
+             f'{I(d_ + 1)}view: parent',
+             f'{I(d_ + 1)}onMaterial: view.materials[0]',
+             f'{I(d_ + 1)}offMaterial: view.materials[1]',
              # f'{I(d+1)}finalRotation: Qt.vector3d{qt_pos(qml_hatch_final_rotation(obj))}',
              # f'{I(d+1)}finalPosition: Qt.vector3d{qt_pos(qml_hatch_final_position(obj))}'
              ]
 
-    # hover_text = qml_hatch_hover_text(obj)
-    # if hover_text:
-    #    lines += [f'{I(d+1)}picker.hoverText: `{hover_text}`']
+    active_ = qml_active(obj)
+    if active_:
+        lines += [f'{I(d_ + 1)}activated: {active_}']
 
     # out_value_ = qml_hatch_output_value(obj)
     # if out_value_:
@@ -249,11 +252,11 @@ def export_qml_hoverable_mat_switcher(obj, context: ShipmateExportContext):
     # if stepNegativeSound_:
     #    lines += [f'{I(d+1)}finalSound: "{stepNegativeSound_}"']
 
-    lines += [f'{I(d)}}}']
+    lines += [f'{I(d_)}}}']
     return lines
 
 
-def qml_hoverable_mat_switcher_register():
+def qml_material_switcher_register():
     # RNA proxies expose new options even on markers created before these fields existed.
     # bpy.types.Object.qml_hatch_step_positive_sound = StringProperty(
     #    name="Step Positive Sound", subtype='FILE_PATH', get=get_step_pos_sound, set=set_step_pos_sound)
@@ -268,7 +271,7 @@ def qml_hoverable_mat_switcher_register():
     # bpy.types.VIEW3D_MT_add.append(draw_shipmate_menu)
 
 
-def qml_hoverable_mat_switcher_unregister():
+def qml_material_switcher_unregister():
     # del bpy.types.Object.qml_hatch_step_positive_sound
     # del bpy.types.Object.qml_hatch_step_negative_sound
     # bpy.types.VIEW3D_MT_add.remove(draw_shipmate_menu)
@@ -279,4 +282,4 @@ def qml_hoverable_mat_switcher_unregister():
 
 
 if __name__ == "__main__":
-    qml_hoverable_mat_switcher_register()
+    qml_material_switcher_register()

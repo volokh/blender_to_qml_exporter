@@ -26,7 +26,7 @@ for qml_type, export in [
     ('Qml.Hatch', shipmate.export_qml_hatch),
     ('Qml.Rheostat', shipmate.export_qml_rheostat),
     ('Qml.AnimatedGauge', shipmate.export_qml_animated_gauge),
-    ('Qml.HoverableMatSwitcher', shipmate.export_qml_hoverable_mat_switcher),
+    ('Qml.MaterialSwitcher', shipmate.export_qml_material_switcher),
     ('Qml.NodeSwitcher', shipmate.export_qml_node_switcher),
     ('Qml.PropertyAnimation', shipmate.export_qml_property_animation),
 ]:
