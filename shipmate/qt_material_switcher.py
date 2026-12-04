@@ -226,8 +226,8 @@ def export_qml_material_switcher(obj, context: ShipmateExportContext):
     lines = [f'{I(d_)}LM.MaterialSwitcher {{',
              # f'{I(d+1)}id: {nid}',
              f'{I(d_ + 1)}view: parent',
-             f'{I(d_ + 1)}onMaterial: view.materials[0]',
-             f'{I(d_ + 1)}offMaterial: view.materials[1]',
+             f'{I(d_ + 1)}onMaterial: view.materials[1]',
+             f'{I(d_ + 1)}offMaterial: view.materials[0]',
              # f'{I(d+1)}finalRotation: Qt.vector3d{qt_pos(qml_hatch_final_rotation(obj))}',
              # f'{I(d+1)}finalPosition: Qt.vector3d{qt_pos(qml_hatch_final_position(obj))}'
              ]

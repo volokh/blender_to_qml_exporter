@@ -904,16 +904,20 @@ def principled_bsdf_to_quick3d(bsdf, mat, img_dir, exported_images, indent=0, ma
         emission_color[1] * (1.0 if mirror_info else emission_strength),
         emission_color[2] * (1.0 if mirror_info else emission_strength),
     )
+
     if emissive_img:
+        emissive_factor_ = f'Qt.vector3d({emission_strength}, {emission_strength}, {emission_strength})'
         src = tex_source_from_image(emissive_img)
         if mirror_info:
             lines += _custom_texture_input_lines(
                 ind1, "emissiveMap", src, emissive_transform)
-            lines.append(f"{ind1}emissiveFactor: {rgb(emissive_rgb)}")
+            #lines.append(f"{ind1}emissiveFactor: {rgb(emissive_rgb)}")
+            lines.append(f"{ind1}emissiveFactor: {emissive_factor_}")
         else:
             lines += _texture_property_lines(
                 ind1, "emissiveMap", src, emissive_transform)
-            lines.append(f"{ind1}emissiveFactor: {rgb(emissive_rgb)}")
+            #lines.append(f"{ind1}emissiveFactor: {rgb(emissive_rgb)}")
+            lines.append(f"{ind1}emissiveFactor: {emissive_factor_}")
     elif any(c > 1e-6 for c in emissive_rgb):
         lines.append(f"{ind1}emissiveFactor: {rgb(emissive_rgb)}")
 
