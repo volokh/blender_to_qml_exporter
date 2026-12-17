@@ -688,6 +688,79 @@ def default_to_quick3d(mat, img_dir, exported_images, indent=0, material_id=None
     return out
 
 
+def tank_mat_to_quick3d(bsdf, mat, img_dir, exported_images, indent=0,
+                        material_id=None, mirror_info=None,
+                        with_object_name=True):
+    """Export only the properties supported by LogicModule.TankMaterial."""
+    ind = "    " * indent
+    ind1 = "    " * (indent + 1)
+
+    def input_socket(name):
+        return bsdf.inputs.get(name)
+
+    def value(name, default):
+        socket = input_socket(name)
+        return socket.default_value if socket is not None else default
+
+    def image_source(image):
+        key = f"{image.library.name}/{image.name}" if image.library else image.name
+        source = exported_images.get(key) or save_image(image, img_dir)
+        exported_images[key] = source
+        return source
+
+    def emit_texture(property_name, image_info):
+        image, transform = image_info
+        if image:
+            return _texture_property_lines(
+                ind1, property_name, image_source(image), transform)
+        return []
+
+    base_color = value("Base Color", (1.0, 1.0, 1.0, 1.0))
+    filled_color = base_color
+    output_node = next((node for node in mat.node_tree.nodes
+                        if node.type == 'OUTPUT_MATERIAL'
+                        and getattr(node, "is_active_output", False)), None)
+    volume_socket = output_node.inputs.get("Volume") if output_node else None
+    if volume_socket and volume_socket.is_linked:
+        volume_shader = volume_socket.links[0].from_node
+        volume_color_socket = next(
+            (volume_shader.inputs.get(name)
+             for name in ("Base Color", "Color", "Diffuse Color")
+             if volume_shader.inputs.get(name) is not None), None)
+        if volume_color_socket is not None:
+            try:
+                filled_color = volume_color_socket.default_value
+            except AttributeError:
+                pass
+
+    base_color_image = image_info_from_socket_or_normal_chain(
+        input_socket("Base Color"))
+    normal_image = image_info_from_normal_input(input_socket("Normal"))
+    roughness_image = image_info_from_socket_or_normal_chain(
+        input_socket("Roughness"))
+    metalness_image = image_info_from_socket_or_normal_chain(
+        input_socket("Metallic"))
+
+    material_name = mat.name if mirror_info is None else mat.name + ".mirror"
+    lines = [
+        f"{ind}// users: {mat.users}",
+        f"{ind}LM.TankMaterial {{",
+        f"{ind1}id: {material_id or f'mat_{sanitize(mat.name)}'}",
+    ]
+    if with_object_name:
+        lines.append(f'{ind1}objectName: "{material_name}"')
+    lines.extend([
+        f"{ind1}baseColor: {rgba4(base_color)}",
+        f"{ind1}filledColor: {rgba4(filled_color)}",
+    ])
+    lines += emit_texture("baseColorMap", base_color_image)
+    lines += emit_texture("normalMap", (normal_image[0], normal_image[2]))
+    lines += emit_texture("roughnessMap", roughness_image)
+    lines += emit_texture("metalnessMap", metalness_image)
+    lines.append(f"{ind}}}")
+    return lines
+
+
 def principled_bsdf_to_quick3d(bsdf, mat, img_dir, exported_images, indent=0, material_id=None, mirror_info=None, with_object_name=True):
     # if not mat or not mat.use_nodes or not mat.node_tree:
     #    return []
@@ -1129,6 +1202,14 @@ def mat_to_quick3d(mat, img_dir, exported_images, indent=0, material_id=None, mi
     # for node_ in mat.node_tree.nodes:
     #    nodes_.append(
     #        f'// type: {node_.type}, id_name: {node_.bl_idname}, id_name: {node_.bl_label}')
+
+    principled_node = next(
+        (node for node in mat.node_tree.nodes if node.type == 'BSDF_PRINCIPLED'),
+        None)
+    if mat.get("qml_type") == "LM.TankMaterial" and principled_node:
+        return tank_mat_to_quick3d(
+            principled_node, mat, img_dir, exported_images, indent,
+            material_id, mirror_info, with_object_name)
 
     for node in mat.node_tree.nodes:
         if node.type == 'BSDF_PRINCIPLED':

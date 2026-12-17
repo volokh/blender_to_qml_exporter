@@ -14,11 +14,11 @@ class QMLAnimatedGaugeProperties(PropertyGroup):
         options={'HIDDEN'}
     )
 
-    change_step: FloatVectorProperty(
+    '''change_step: FloatVectorProperty(
         name="Step",
         default=(0., 0., 0.),
         description="Change step in degrees"
-    )
+    )'''
 
     change_duration: FloatProperty(
         name="Change Duration",
@@ -212,8 +212,8 @@ def I(n):
     return "    " * n
 
 
-def qml_animated_gauge_change_step(obj):
-    return tuple(obj.get("change_step", (0., 0., 0.)))
+#def qml_animated_gauge_change_step(obj):
+#    return tuple(obj.get("change_step", (0., 0., 0.)))
 
 
 def qml_animated_gauge_value(obj):
@@ -239,6 +239,9 @@ def qml_animated_gauge_initial_value(obj):
 def qml_animated_gauge_input_value(obj):
     return obj.get("value_in", None)
 
+def qml_animated_gauge_rotate(obj):
+    return obj.get("rotate", True)
+
 
 def qt_pos(value):
     """Blender Z-up → Qt Y-up coordinate conversion."""
@@ -250,7 +253,8 @@ def qt_pos(value):
 
 def export_qml_animated_gauge(obj, context: ShipmateExportContext):
     d = context.depth
-    initial_position, _ = initial_transform(obj, context.convert_coords)
+    rotate_ = qml_animated_gauge_rotate(obj)
+    initial_position, initial_rotation_ = initial_transform(obj, context.convert_coords)
     value_ = qml_animated_gauge_value(obj)
     input_value_ = qml_animated_gauge_input_value(obj)
     lines = [f'{I(d)}LM.AnimatedGauge {{',
@@ -267,12 +271,18 @@ def export_qml_animated_gauge(obj, context: ShipmateExportContext):
              f'{I(d + 1)}picker.parent: node.parent',
              ]
 
-    if initial_position is not None and any(abs(component) >= 1e-5 for component in initial_position):
+    if not rotate_ and initial_position is not None and any(abs(component) >= 1e-5 for component in initial_position):
         lines.append(f'{I(d + 1)}initialOffset: Qt.vector3d{tuple(initial_position)}')
+
+    if rotate_ and initial_rotation_ is not None and any(abs(component) >= 1e-5 for component in initial_rotation_):
+        lines.append(f'{I(d + 1)}initialOffset: Qt.vector3d{tuple(initial_rotation_)}')
 
     hover_text = qml_animated_gauge_hover_text(obj)
     if hover_text:
         lines += [f'{I(d + 1)}picker.hoverText: {hover_text}']
+
+    if not rotate_:
+        lines += [f'{I(d + 1)}rotate: false']
 
     lines += [f'{I(d)}}}']
     return lines
