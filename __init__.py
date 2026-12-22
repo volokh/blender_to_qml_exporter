@@ -12,6 +12,7 @@ from .qt_simplifier import MAX_LOD_LEVEL
 from .qt_lod_settings import active_lod_settings, lod_settings_register, lod_settings_unregister
 from .qt_bsdf_mat_importer import mat_to_quick3d
 from .shipmate.qt_shipmate import shipmate_register, shipmate_unregister, export_shipmate, shipmate_custom_property_names, ShipmateExportContext
+from .shipmate.qt_flooding_tank import QML_TYPE as FLOODING_TANK_TYPE, PROPERTY_NAMES as FLOODING_TANK_PROPERTIES, flooding_tank_properties
 from .shipmate.qt_step_sound import export_speaker
 from .shipmate.qt_property_animation import is_qml_property_animation
 from mathutils import Vector, Euler
@@ -1134,6 +1135,8 @@ class BalsamExporter:
         properties = self._object_custom_properties(obj)
         is_collection = obj.instance_type == 'COLLECTION' and obj.instance_collection
         shipmate_properties = shipmate_custom_property_names(obj) or set()
+        if properties.get("qml_type") == FLOODING_TANK_TYPE:
+            shipmate_properties = shipmate_properties | FLOODING_TANK_PROPERTIES
         overrides = {}
         for key, value in properties.items():
             explicit = key.startswith('self.')
@@ -1373,7 +1376,8 @@ class BalsamExporter:
             # baked_static = (rigid_body_ is not None and rigid_body_.type == 'PASSIVE'
             #                and rigid_body_.collision_shape in {'MESH', 'CONVEX_HULL'})
             model_indent = d + 1 if rigid_body_ is not None else d
-            model_type = "LM.Flag" if cloth else "Model"
+            is_flooding_tank = properties.get("qml_type") == FLOODING_TANK_TYPE
+            model_type = "LM.FloodingTank" if is_flooding_tank else ("LM.Flag" if cloth else "Model")
             source_value = f'Qt.resolvedUrl({json.dumps(
                 mesh_["source"])})' if cloth else json.dumps(mesh_["source"])
             source_property = "meshSource" if cloth else "source"
@@ -1386,6 +1390,25 @@ class BalsamExporter:
 
             if hosts_property_animation:
                 model_lines_.insert(1, f"{I(model_indent + 1)}id: {nid}")
+
+            if is_flooding_tank:
+                tank_members = flooding_tank_properties(properties)
+                for name, value in tank_members:
+                    model_lines_.append(f'{I(model_indent + 1)}{name}: {value}')
+                if not properties.get("tank_control"):
+                    # Standalone tanks have no PipeSource or inventory. FloodingTank
+                    # still requires a Model for its geometry bounds.
+                    model_lines_.extend([
+                        f'{I(model_indent + 1)}tankSource: null',
+                        f'{I(model_indent + 1)}inventory: null',
+                    ])
+                    if not properties.get("tank_node"):
+                        model_lines_.extend([
+                            f'{I(model_indent + 1)}node: Model {{',
+                            f'{I(model_indent + 2)}source: {json.dumps(mesh_["source"])}',
+                            f'{I(model_indent + 2)}visible: false',
+                            f'{I(model_indent + 1)}}}',
+                        ])
 
             if cloth:
                 for name, value in mesh_['cloth'].items():

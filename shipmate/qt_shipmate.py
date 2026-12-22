@@ -1,5 +1,10 @@
 import bpy
 from .qt_export_context import ShipmateExportContext
+from .qt_flooding_tank import (
+    QML_TYPE as FLOODING_TANK_TYPE, PROPERTY_NAMES as FLOODING_TANK_PROPERTIES,
+    OBJECT_OT_add_qml_flooding_tank, qml_flooding_tank_register,
+    qml_flooding_tank_unregister, is_qml_flooding_tank, flooding_tank_properties,
+)
 from bpy.types import Operator, Menu
 from .qt_hatch import qml_hatch_register, qml_hatch_unregister, is_qml_hatch, export_qml_hatch, OBJECT_OT_add_qml_hatch
 from .qt_rheostat import qml_rheostat_register, qml_rheostat_unregister, is_qml_rheostat, export_qml_rheostat, OBJECT_OT_add_qml_rheostat
@@ -17,6 +22,7 @@ from .qt_property_animation import (
 
 
 SHIPMATE_CUSTOM_PROPERTIES = {
+    FLOODING_TANK_TYPE: FLOODING_TANK_PROPERTIES,
     'Qml.Hatch': {
         'qml_type', 'final_rotation', 'final_position', 'hover_text', 'value_out',
         'validator', 'stepPositiveSound', 'stepNegativeSound',
@@ -37,6 +43,8 @@ SHIPMATE_CUSTOM_PROPERTIES = {
 
 
 def shipmate_custom_property_names(obj):
+    if is_qml_flooding_tank(obj):
+        return FLOODING_TANK_PROPERTIES
     return SHIPMATE_CUSTOM_PROPERTIES.get(obj.get('qml_type')) if obj.type == 'EMPTY' else None
 
 
@@ -46,6 +54,8 @@ class VIEW3D_MT_shipmate_add(Menu):
 
     def draw(self, context):
         layout = self.layout
+        layout.operator(OBJECT_OT_add_qml_flooding_tank.bl_idname,
+                        text=FLOODING_TANK_TYPE, icon='MESH_CUBE')
         layout.operator(
             OBJECT_OT_add_qml_hatch.bl_idname,
             text="Qml.Hatch",
@@ -103,6 +113,7 @@ def draw_shipmate_menu(self, context):
 
 
 def shipmate_register():
+    qml_flooding_tank_register()
     qml_hatch_register()
     qml_rheostat_register()
     qml_animated_gauge_register()
@@ -122,3 +133,4 @@ def shipmate_unregister():
     qml_animated_gauge_unregister()
     qml_rheostat_unregister()
     qml_hatch_unregister()
+    qml_flooding_tank_unregister()

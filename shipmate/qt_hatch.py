@@ -2,7 +2,7 @@ import bpy
 from .qt_export_context import ShipmateExportContext
 from .qt_initial_transform import initial_transform
 from bpy.types import Operator, Menu, Panel, PropertyGroup
-from bpy.props import FloatProperty, StringProperty, PointerProperty, FloatVectorProperty
+from bpy.props import IntProperty, FloatProperty, StringProperty, PointerProperty, FloatVectorProperty
 
 
 class QMLHatchProperties(PropertyGroup):
@@ -30,6 +30,12 @@ class QMLHatchProperties(PropertyGroup):
         name="Open Rotation",
         default=(0., 0., 0.),
         description="Rotation in degrees for finalRotation"
+    )
+
+    change_duration: IntProperty(
+        name="Change Duration",
+        default=2500,
+        description="Duration of the change in milliseconds"
     )
 
     hover_text: StringProperty(
@@ -76,6 +82,12 @@ class OBJECT_OT_add_qml_hatch(Operator):
         default="Qml.Hatch"
     )
 
+    change_duration: IntProperty(
+        name="Change Duration",
+        default=2500,
+        description="Duration of the change in milliseconds"
+    )
+
     hover_text: StringProperty(
         name="Hover text",
         default="'Hatch'",
@@ -108,6 +120,7 @@ class OBJECT_OT_add_qml_hatch(Operator):
         empty["qml_type"] = self.qml_type
         empty["final_rotation"] = self.final_rotation
         empty["final_position"] = self.final_position
+        empty["change_duration"] = self.change_duration
         empty["hover_text"] = self.hover_text
         empty["value_out"] = self.value_out
         empty["validator"] = self.validator
@@ -140,6 +153,7 @@ class OBJECT_PT_qml_hatch(Panel):
         layout.prop(obj, '["qml_type"]', text='Qml Type')
         layout.prop(obj, '["final_rotation"]', text='Final Rotation')
         layout.prop(obj, '["final_position"]', text='Final Position')
+        layout.prop(obj, '["change_duration"]', text='Change Duration')
         layout.prop(obj, '["hover_text"]', text='Hover Text')
         layout.prop(obj, '["value_out"]', text='Output')
         layout.prop(obj, '["validator"]', text='Validator')
@@ -180,6 +194,10 @@ def qml_hatch_final_rotation(obj):
 
 def qml_hatch_final_position(obj):
     return tuple(obj.get("final_position", (0., 0., 0.)))
+
+
+def qml_hatch_duration(obj):
+    return obj.get("change_duration", 2500)
 
 
 def qml_hatch_hover_text(obj):
@@ -229,7 +247,8 @@ def export_qml_hatch(obj, context: ShipmateExportContext):
              f'{I(d + 1)}picker.parent: {"node" if rigid_body_ is None else "parent"}',
              f'{I(d + 1)}picker.pickObject: {"node" if rigid_body_ is None else "parent"}',
              f'{I(d + 1)}finalRotation: Qt.vector3d{qt_pos(qml_hatch_final_rotation(obj))}',
-             f'{I(d + 1)}finalPosition: Qt.vector3d{qt_pos(qml_hatch_final_position(obj))}'
+             f'{I(d + 1)}finalPosition: Qt.vector3d{qt_pos(qml_hatch_final_position(obj))}',
+             f'{I(d + 1)}duration: {qml_hatch_duration(obj)}'
              ]
 
     for name, value in (('initialPosition', initial_position),

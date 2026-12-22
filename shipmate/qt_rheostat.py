@@ -1,7 +1,7 @@
 import bpy
 from .qt_export_context import ShipmateExportContext
 from bpy.types import Operator, Menu, Panel, PropertyGroup
-from bpy.props import BoolProperty, FloatProperty, StringProperty, PointerProperty, FloatVectorProperty
+from bpy.props import BoolProperty, IntProperty, FloatProperty, StringProperty, PointerProperty, FloatVectorProperty
 
 
 class QMLRheostatProperties(PropertyGroup):
@@ -37,10 +37,10 @@ class QMLRheostatProperties(PropertyGroup):
         description="Change step in degrees"
     )
 
-    change_duration: FloatProperty(
+    change_duration: IntProperty(
         name="Change Duration",
-        default=1000.0,
-        description="Duration of the change in seconds"
+        default=1000,
+        description="Duration of the change in milliseconds"
     )
 
     min_value: FloatProperty(
@@ -112,10 +112,10 @@ class OBJECT_OT_add_qml_rheostat(Operator):
         description="Change step in degrees"
     )
 
-    change_duration: FloatProperty(
+    change_duration: IntProperty(
         name="Change Duration",
-        default=1000.0,
-        description="Duration of the change in seconds"
+        default=1000,
+        description="Duration of the change in milliseconds"
     )
 
     value: FloatVectorProperty(
@@ -280,7 +280,7 @@ def qml_rheostat_value(obj):
 
 
 def qml_rheostat_duration(obj):
-    return obj.get("change_duration", 1000.0)
+    return obj.get("change_duration", 1000)
 
 
 def qml_rheostat_step(obj):
