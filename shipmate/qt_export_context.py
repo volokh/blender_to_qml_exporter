@@ -8,3 +8,4 @@ class ShipmateExportContext:
     parent_id: str | None = None
     with_object_name: bool = True
     convert_coords: bool = True
+    mesh_source: str | None = None

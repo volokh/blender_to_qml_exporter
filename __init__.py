@@ -699,6 +699,7 @@ class BalsamExporter:
         self.exp_images = {}   # blender_name → "images/x.png"
         self.exp_materials = {}   # blender_name → (id_str, qml_str)
         self.exp_meshes = {}   # blender_name → "meshes/x.mesh"
+        self._object_mesh_sources = {}
         self.collision_meshes = {}
         self.static_collision_blocks = []
         self.mesh_name_owners = {}
@@ -1202,6 +1203,27 @@ class BalsamExporter:
         result[1:1] = additions
         return result
 
+    def _trigger_body_mesh_source(self, obj, d, instance_matrix,
+                                  export_parent_matrix, render_objects,
+                                  reference_parent_matrix):
+        if obj.type != 'EMPTY' or obj.get('qml_type') != 'Qml.TriggerBody':
+            return None
+        if obj.parent and obj.parent.type in MESH_EXPORT_OBJECT_TYPES:
+            return self._object_mesh_sources.get(obj.parent)
+
+        pending = list(obj.children)
+        while pending:
+            child = pending.pop(0)
+            if child.type in MESH_EXPORT_OBJECT_TYPES:
+                self._obj_qml(
+                    child, d + 1, instance_matrix=instance_matrix,
+                    export_parent_matrix=export_parent_matrix,
+                    render_objects=render_objects,
+                    reference_parent_matrix=reference_parent_matrix)
+                return self._object_mesh_sources.get(child)
+            pending.extend(child.children)
+        return None
+
     def _obj_qml(self, obj, d=2, offset=tuple((0, 0, 0)), instance_matrix=None,
                  export_parent_matrix=None, render_objects=None, reference_parent_matrix=None):
 
@@ -1345,6 +1367,7 @@ class BalsamExporter:
                     'cloth': result_.get('cloth')}
 
             mesh_ = self.exp_meshes[mesh_key_]
+            self._object_mesh_sources[obj] = mesh_["source"]
             # Bind materials per object, using each subset's mesh slot index.
             # This preserves one shared .mesh while supporting object-linked
             # material overrides on objects that share the mesh datablock.
@@ -1592,12 +1615,24 @@ class BalsamExporter:
         elif obj.type == 'EMPTY':
             parent_id = self.node_ids.get(
                 obj.parent.name, None) if obj.parent else None
+            trigger_source = self._trigger_body_mesh_source(
+                obj, d, instance_matrix, exported_world, render_objects,
+                reference_world)
+            if properties.get('qml_type') == 'Qml.TriggerBody':
+                if trigger_source is None:
+                    self.s.report(
+                        {'WARNING'},
+                        f"'{obj.name}': Qml.TriggerBody has no mesh parent or child; "
+                        "no collision shape was exported")
+                else:
+                    self.uses_physics = True
             with self._authored_object_properties(obj):
                 lines = export_shipmate(
                     obj, ShipmateExportContext(
                         node_id=nid, depth=d, parent_id=parent_id,
                         with_object_name=self.with_object_name,
-                        convert_coords=self.s.convert_coords))
+                        convert_coords=self.s.convert_coords,
+                        mesh_source=trigger_source))
             if any("LM.SpatialSound {" in line for line in lines):
                 self.uses_spatial_audio = True
 

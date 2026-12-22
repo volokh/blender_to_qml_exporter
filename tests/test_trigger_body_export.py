@@ -1,0 +1,122 @@
+"""Run: Blender --background --factory-startup --python tests/test_trigger_body_export.py"""
+import importlib.util
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import bpy
+
+
+root = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    'trigger_body_export_test', root / '__init__.py',
+    submodule_search_locations=[str(root)],
+)
+addon = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = addon
+spec.loader.exec_module(addon)
+
+
+def clear_scene():
+    for obj in list(bpy.context.scene.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+
+
+def make_mesh(name):
+    mesh = bpy.data.meshes.new(name + 'Mesh')
+    mesh.from_pydata(
+        [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)],
+        [],
+        [(0, 1, 2)],
+    )
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
+def make_trigger(name, parent=None):
+    obj = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(obj)
+    obj['qml_type'] = 'Qml.TriggerBody'
+    obj.parent = parent
+    return obj
+
+
+def make_exporter(output):
+    settings = SimpleNamespace(
+        report=lambda *_args: None,
+        convert_coords=True,
+        export_animations=False,
+        export_lights=False,
+        export_cameras=False,
+        apply_modifiers=True,
+        generate_lods=False,
+        manual_lods=False,
+    )
+    return addon.BalsamExporter(str(output / 'Scene.qml'), settings)
+
+
+clear_scene()
+with tempfile.TemporaryDirectory(prefix='blender-trigger-body-') as folder:
+    output = Path(folder)
+    exporter = make_exporter(output)
+
+    model = make_mesh('Hull')
+    trigger = make_trigger('HullTrigger', model)
+    trigger['onBodyEntered'] = 'console.log(`entered: ${collisionCount}`)'
+    trigger['onBodyExited'] = ''
+    bpy.context.view_layer.update()
+
+    qml = '\n'.join(exporter._obj_qml(model, d=0))
+    assert 'TriggerBody {' in qml, qml
+    assert 'collisionShapes: LM.ConvexMeshShape {' in qml, qml
+    assert 'source: "meshes/HullMesh.mesh"' in qml, qml
+    assert 'enableDebugDraw: true' in qml, qml
+    assert 'onBodyEntered: console.log(`entered: ${collisionCount}`)' in qml, qml
+    assert 'onBodyExited:' not in qml, qml
+    assert qml.count('Model {') == 1 and qml.count('TriggerBody {') == 1, qml
+
+    clear_scene()
+    exporter = make_exporter(output)
+    trigger = make_trigger('ParentTrigger')
+    child = make_mesh('ChildModel')
+    child.parent = trigger
+    trigger['onBodyEntered'] = 'console.log("enter")'
+    trigger['onBodyExited'] = 'console.log("exit")'
+    bpy.context.view_layer.update()
+
+    qml = '\n'.join(exporter._obj_qml(trigger, d=0))
+    assert qml.startswith('TriggerBody {'), qml
+    assert 'source: "meshes/ChildModelMesh.mesh"' in qml, qml
+    assert qml.count('Model {') == 1, qml
+    assert 'onBodyEntered: console.log("enter")' in qml, qml
+    assert 'onBodyExited: console.log("exit")' in qml, qml
+
+    trigger['onBodyEntered'] = ''
+    trigger['onBodyExited'] = ''
+    trigger['compartmentName'] = 'CR."Inner"'
+    qml = '\n'.join(exporter._obj_qml(trigger, d=0))
+    assert qml.startswith('LM.CompartmentTrigger {'), qml
+    assert 'compartmentName: "CR.\\"Inner\\""' in qml, qml
+    assert 'shipData: shipData_' in qml, qml
+    assert 'source: "meshes/ChildModelMesh.mesh"' in qml, qml
+    trigger['onBodyEntered'] = 'console.log("conflict")'
+    try:
+        exporter._obj_qml(trigger, d=0)
+    except ValueError as error:
+        assert 'cannot also specify body handlers' in str(error), error
+    else:
+        raise AssertionError('Conflicting compartment handlers were accepted')
+    trigger['onBodyEntered'] = ''
+    trigger['compartmentName'] = ''
+
+    exporter = make_exporter(output)
+    exporter.export()
+    generated_qml = '\n'.join(
+        path.read_text(encoding='utf-8') for path in output.glob('*.qml')
+    )
+    assert 'import QtQuick3D.Physics' in generated_qml, generated_qml
+    assert 'import LogicModule as LM' in generated_qml, generated_qml
+
+print('TRIGGER_BODY_EXPORT_TESTS_OK')

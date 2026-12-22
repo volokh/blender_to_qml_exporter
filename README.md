@@ -336,7 +336,7 @@ properties override these generated values.
 overrides the generated value.
 Internally, `export_shipmate(obj, context)` receives a typed, immutable
 `ShipmateExportContext` containing the node ID, indentation depth, parent ID,
-object-name flag, and coordinate-conversion flag.
+object-name flag, coordinate-conversion flag, and optional source mesh.
 The same context is passed unchanged to every `export_qml_*` helper; its
 definition lives in `shipmate/qt_export_context.py` to avoid circular imports.
 These initial values are read directly from the EMPTY's Transform location and
@@ -354,6 +354,13 @@ Shipmate marker or inside a linked collection. Its `self.active` property export
 as `active`; on `Qml.MaterialSwitcher` it exports as `activated`. Use
 `self.view` to override the default target. Other custom properties follow the
 object-property rules above.
+
+**Add → Shipmate → Qml.TriggerBody** creates a trigger marker that reuses the
+exported mesh of either its mesh parent or its mesh child. The mesh source is
+used by an `LM.ConvexMeshShape` in a `TriggerBody`, so the marker can sit inside
+a `Model` or wrap that `Model`. The string custom properties `onBodyEntered`
+and `onBodyExited` are emitted directly as unquoted QML handlers; empty values
+are omitted.
 
 ## Import a Qt mesh into Blender
 
