@@ -716,6 +716,7 @@ class BalsamExporter:
         self._collection_instance_qml_schemas = {}
         self._written_collection_instance_components = set()
         self._active_collection_layers = False
+        self._layered_collections = set()
         self.node_ids = {}   # blender_name → qml id
         self.uses_shipmate_material = False
         self.uses_physics = False
@@ -907,6 +908,27 @@ class BalsamExporter:
                 key=lambda prop: (prop['target'] or '', prop['property']))
             for collection, schema in schemas.items()
         }
+
+    def _prepare_collection_layers(self, scene):
+        layered = set()
+
+        def visit(collection, inherited):
+            if collection in layered and inherited:
+                return
+            has_layers = inherited or 'Node.layers' in custom_properties(collection)
+            if has_layers:
+                layered.add(collection)
+            for child in collection.children:
+                if not child.hide_render:
+                    visit(child, has_layers)
+            for obj in collection.objects:
+                if (obj.instance_type == 'COLLECTION'
+                        and obj.instance_collection is not None):
+                    object_has_layers = 'Node.layers' in custom_properties(obj)
+                    visit(obj.instance_collection, has_layers or object_has_layers)
+
+        visit(scene.collection, False)
+        self._layered_collections = layered
 
     def _mirror_key(self, mirror_info):
         if not mirror_info:
@@ -1265,10 +1287,12 @@ class BalsamExporter:
             collection.name, properties, lines, overrides=overrides)
 
     @contextmanager
-    def _collection_layer_scope(self, collection, force=False):
+    def _collection_layer_scope(self, collection, inherited=False):
         previous = self._active_collection_layers
         self._active_collection_layers = (
-            force or previous or 'Node.layers' in custom_properties(collection))
+            inherited or previous
+            or collection in self._layered_collections
+            or 'Node.layers' in custom_properties(collection))
         try:
             yield
         finally:
@@ -1748,7 +1772,8 @@ class BalsamExporter:
                         component_qml_properties = self._collection_instance_qml_schemas.get(
                             obj.instance_collection, qml_properties)
                         with self._collection_layer_scope(
-                                obj.instance_collection, force=True):
+                                obj.instance_collection,
+                                inherited=self._node_layers(obj) is not None):
                             data_ = self.process_collection(
                                 obj.instance_collection, tabs=tabs_ + 1,
                                 instance_matrix=collection_matrix,
@@ -1765,7 +1790,7 @@ class BalsamExporter:
                     component_lines_.append(f'{I(tabs_)}}}')
                     component_lines_ = self._apply_collection_custom_properties(
                         obj.instance_collection, component_lines_,
-                        inherit_layers=True)
+                        inherit_layers=self._node_layers(obj) is not None)
                     out_file_data_ = ['import QtQuick',
                                       'import QtQuick3D',
                                       'import QtQuick3D.SpatialAudio' if any(
@@ -1873,7 +1898,7 @@ class BalsamExporter:
         material_keys_ = set()
         self._active_collection_materials.append(material_keys_)
         try:
-            with self._collection_layer_scope(collection, force=True):
+            with self._collection_layer_scope(collection):
                 component_['body'] = self.process_collection(
                     collection,
                     tabs=1,
@@ -1931,7 +1956,7 @@ class BalsamExporter:
             root_lines_ = lines_[lines_.index('Node {'):]
             root_lines_ = self._apply_collection_custom_properties(
                 component_['collection'], root_lines_,
-                inherit_layers=True)
+                inherit_layers=component_['collection'] in self._layered_collections)
             if (uses_logic_module('\n'.join(root_lines_))
                     and 'import LogicModule as LM' not in lines_):
                 lines_.insert(lines_.index('import "."'), 'import LogicModule as LM')
@@ -1962,7 +1987,7 @@ class BalsamExporter:
                     node_blocks_.append(
                         f'{"    " * tabs}{component_type_} {{}}')
                 else:
-                    with self._collection_layer_scope(child_, force=True):
+                    with self._collection_layer_scope(child_):
                         child_lines_ = self.process_collection(
                             child_, tabs=tabs + 1, offset=col_offs_,
                             instance_matrix=instance_matrix,
@@ -1978,7 +2003,8 @@ class BalsamExporter:
                     ]
                     node_blocks_.extend(
                         self._apply_collection_custom_properties(
-                            child_, collection_lines_, inherit_layers=True))
+                            child_, collection_lines_,
+                            inherit_layers=child_ in self._layered_collections))
 
         # self elements in collection
         for obj_ in collection.objects:
@@ -1999,6 +2025,7 @@ class BalsamExporter:
         stem = sanitize(self.qml_path.stem)
 
         self._prepare_collection_instance_qml_schemas(scene)
+        self._prepare_collection_layers(scene)
 
         # Process all top-level objects
         node_blocks = self.process_collection(

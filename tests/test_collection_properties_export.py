@@ -195,6 +195,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         local_component = (output / 'LocalParts.qml').read_text()
         assert 'property var localLabel: "Local parts"' in local_component
         assert 'enabled: root.localEnabled' in local_component
+        assert 'layers:' not in local_component
         assert 'property var nestedLabel: "Nested parts"' in bodies[0]
         assert 'enabled: root.nestedEnabled' in bodies[0]
         assert 'layers: parent.layers' in bodies[0], bodies[0]

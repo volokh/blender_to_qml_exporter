@@ -365,8 +365,10 @@ To assign a Qt Quick 3D node layer, add an object custom property named
 declared as a new property. Explicit values are assigned to generated QML
 `Node` and `Model` roots. `StaticRigidBody`, `DynamicRigidBody`, and
 `TriggerBody` inherit the setting as `layers: parent.layers`; unrelated
-specialized Shipmate controls do not. A child's own `Node.layers` value starts a
-new explicit override for its subtree.
+specialized Shipmate controls do not. The binding is emitted only when the QML
+parent is explicitly authored through `Node.layers` (including a Blender
+collection's generated `Node`); otherwise no `layers` member is written. A
+child's own `Node.layers` value starts a new explicit override for its subtree.
 For linked collection instances, `Node.layers` is treated as layer metadata and
 is not converted into an `override_Node_layers` component property. The
 instance receives the explicit value while its reusable component uses
