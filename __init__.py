@@ -777,6 +777,9 @@ class BalsamExporter:
         for key, value in properties.items():
             if key.startswith('self.'):
                 continue
+            if key == 'Node.layers':
+                global_properties[key] = value
+                continue
             if '.' not in key:
                 global_properties[key] = value
                 continue
@@ -817,7 +820,9 @@ class BalsamExporter:
         for name, values in original_targets.items():
             effective_targets.setdefault(name, {}).update(values)
         qml_properties = append_qml_properties(
-            global_properties, effective_targets)
+            {key: value for key, value in global_properties.items()
+             if key != 'Node.layers'},
+            effective_targets)
         instance_properties = []
         for prop in qml_properties:
             key = (f'{prop["target"]}.{prop["property"]}'
@@ -1136,7 +1141,7 @@ class BalsamExporter:
     def _node_layers(self, obj):
         current = obj
         while current is not None:
-            properties = self._object_custom_properties(current)
+            properties = custom_properties(current)
             if 'Node.layers' in properties:
                 return True, properties['Node.layers']
             current = current.parent
@@ -1707,6 +1712,9 @@ class BalsamExporter:
                                       '',
                                       f'{I(tabs_)}Node {{',
                                       f'{I(tabs_ + 1)}id: root']
+                    if 'Node.layers' in properties:
+                        out_file_data_.append(
+                            f'{I(tabs_ + 1)}layers: {custom_qml_value(properties["Node.layers"], obj.name)}')
                     out_file_data_.extend(
                         f'{I(tabs_ + 1)}property {prop["qml_type"]} {prop["qml_name"]}'
                         for prop in component_qml_properties)

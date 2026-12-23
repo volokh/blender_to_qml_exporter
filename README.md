@@ -361,6 +361,8 @@ declared as a new property. It is assigned only to generated QML `Node` and
 `Model` roots, not specialized types such as rigid bodies, triggers, or
 Shipmate controls. The value is inherited by the object's exported children; a
 child's own `Node.layers` value starts a new override for its subtree.
+For linked collection instances, `Node.layers` is treated as layer metadata and
+is not converted into an `override_Node_layers` component property.
 
 **Add → Shipmate → Qml.TriggerBody** creates a trigger marker that reuses the
 exported mesh of either its mesh parent or its mesh child. The mesh source is

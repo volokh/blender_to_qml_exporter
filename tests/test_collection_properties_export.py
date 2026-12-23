@@ -87,6 +87,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         instance.instance_type = 'COLLECTION'
         instance.instance_collection = linked
         if value is not None:
+            instance['Node.layers'] = 2 if value else 4
             instance['closed'] = value
             instance['options'] = {'values': [1, 2, 3], 'label': name}
             instance['booleans'] = {'enabled': True, 'flags': [True, False]}
@@ -171,6 +172,10 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         assert 'property var cycles' not in bodies[0]
         assert 'property var options' in bodies[0]
         assert not list(output.glob('*_Props_*.qml'))
+        assert 'override_Node_layers' not in scene + bodies[0]
+        assert 'property var override_Node_layers' not in scene + bodies[0]
+        assert bodies[0].count('layers: 2') >= 2, bodies[0]
+        assert 'layers: root.override_Node_layers' not in bodies[0]
         assert 'closed: true' in scene
         assert 'closed: false' in scene
         assert 'newProperty: ClosedInstance' in scene
@@ -269,6 +274,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
     assert 'property real override_DoorHandle_pressure' in target_component
     assert 'override_DoorHandle_pressure: 1.25' in target_scene
     assert 'override_DoorHandle_validator: targetAir.validator' in target_scene
+    assert 'override_Node_layers' not in target_scene
     assert 'validator: root.validator' in target_component
     assert 'targetAir.validator' not in target_component
     assert 'root.override_InnerMember_enabled' not in target_component
