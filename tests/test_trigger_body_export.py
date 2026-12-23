@@ -63,6 +63,7 @@ with tempfile.TemporaryDirectory(prefix='blender-trigger-body-') as folder:
     exporter = make_exporter(output)
 
     model = make_mesh('Hull')
+    model['Node.layers'] = 2
     trigger = make_trigger('HullTrigger', model)
     trigger['onBodyEntered'] = 'console.log(`entered: ${collisionCount}`)'
     trigger['onBodyExited'] = ''
@@ -76,6 +77,9 @@ with tempfile.TemporaryDirectory(prefix='blender-trigger-body-') as folder:
     assert 'onBodyEntered: console.log(`entered: ${collisionCount}`)' in qml, qml
     assert 'onBodyExited:' not in qml, qml
     assert qml.count('Model {') == 1 and qml.count('TriggerBody {') == 1, qml
+    assert qml.count('layers: 2') == 1, qml
+    assert qml.index('Model {') < qml.index('layers: 2') < qml.index('TriggerBody {'), qml
+    assert 'TriggerBody {\n        layers:' not in qml, qml
 
     clear_scene()
     exporter = make_exporter(output)

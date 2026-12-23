@@ -1148,9 +1148,11 @@ class BalsamExporter:
         if properties.get("qml_type") == FLOODING_TANK_TYPE:
             shipmate_properties = shipmate_properties | FLOODING_TANK_PROPERTIES
         overrides = {}
-        has_node_layers, node_layers = self._node_layers(obj)
-        if has_node_layers:
-            overrides['layers'] = (node_layers, True)
+        root_type = re.match(r'\s*([A-Za-z_][\w.]*)\s*\{', lines[0] or '')
+        if root_type is not None and root_type.group(1) in {'Node', 'Model'}:
+            has_node_layers, node_layers = self._node_layers(obj)
+            if has_node_layers:
+                overrides['layers'] = (node_layers, True)
 
         for key, value in properties.items():
             if key == 'Node.layers':
@@ -1580,10 +1582,6 @@ class BalsamExporter:
                     return lines_
 
                 lines.extend(fill_collision_shape(rigid_body_))
-                has_node_layers, node_layers = self._node_layers(obj)
-                if has_node_layers:
-                    lines.insert(
-                        1, f'{I(d + 1)}layers: {custom_qml_value(node_layers, obj.name)}')
                 lines.extend(model_lines_)
 
                 # if not is_identity_scale(sc):

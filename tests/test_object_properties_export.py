@@ -90,6 +90,16 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
     assert layered.count('layers: root.overlayLayers') == 1, layered
     assert layered.count('layers: root.controlLayers') == 2, layered
     assert 'property var layers:' not in layered, layered
+
+    hatch = empty('LayeredHatch', node)
+    hatch['qml_type'] = 'Qml.Hatch'
+    rheostat = empty('LayeredRheostat', node)
+    rheostat['qml_type'] = 'Qml.Rheostat'
+    layered_controls = exported(exporter, node)
+    assert 'LM.Hatch {\n        layers:' not in layered_controls, layered_controls
+    assert 'LM.RheostatButton {\n        layers:' not in layered_controls, layered_controls
+    bpy.data.objects.remove(hatch, do_unlink=True)
+    bpy.data.objects.remove(rheostat, do_unlink=True)
     del child['Node.layers']
     del node['Node.layers']
     bpy.data.objects.remove(grandchild, do_unlink=True)
@@ -198,8 +208,10 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
     text = exported(exporter, model)
     assert text.index('DynamicRigidBody {') < text.index('Model {') < text.index('id: customModel'), text
     assert len(re.findall(r'^\s*id: customModel$', text, re.MULTILINE)) == 1, text
-    assert text.count('layers: 4') == 3, text
-    assert text.index('layers: 4') < text.index('Model {'), text
+    assert text.count('layers: 4') == 1, text
+    assert text.index('Model {') < text.index('layers: 4'), text
+    assert 'DynamicRigidBody {\n    layers:' not in text, text
+    assert 'LM.PropertyAnimation {\n            layers:' not in text, text
 
     for kind, data in [
         ('Camera', bpy.data.cameras.new('CustomCameraData')),
