@@ -174,8 +174,11 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         assert not list(output.glob('*_Props_*.qml'))
         assert 'override_Node_layers' not in scene + bodies[0]
         assert 'property var override_Node_layers' not in scene + bodies[0]
-        assert bodies[0].count('layers: 2') >= 2, bodies[0]
+        assert 'layers: parent.layers' in bodies[0], bodies[0]
+        assert bodies[0].count('layers: root.layers') >= 1, bodies[0]
+        assert 'layers: 2' not in bodies[0], bodies[0]
         assert 'layers: root.override_Node_layers' not in bodies[0]
+        assert 'layers: 2' in scene and 'layers: 4' in scene, scene
         assert 'closed: true' in scene
         assert 'closed: false' in scene
         assert 'newProperty: ClosedInstance' in scene

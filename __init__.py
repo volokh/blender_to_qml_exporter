@@ -1143,9 +1143,13 @@ class BalsamExporter:
         while current is not None:
             properties = custom_properties(current)
             if 'Node.layers' in properties:
-                return True, properties['Node.layers']
+                authored = self._object_property_sources.get(
+                    current, custom_properties(current))
+                if current is obj and 'Node.layers' in authored:
+                    return custom_qml_value(properties['Node.layers'], obj.name)
+                return 'root.layers'
             current = current.parent
-        return False, None
+        return None
 
     def _apply_object_custom_properties(self, obj, lines):
         """Merge root members before adding children; each generated member is one entry."""
@@ -1156,9 +1160,10 @@ class BalsamExporter:
             shipmate_properties = shipmate_properties | FLOODING_TANK_PROPERTIES
         overrides = {}
         root_type = re.match(r'\s*([A-Za-z_][\w.]*)\s*\{', lines[0] or '')
-        if root_type is not None and root_type.group(1) in {'Node', 'Model'}:
-            has_node_layers, node_layers = self._node_layers(obj)
-            if has_node_layers:
+        if root_type is not None and (
+                root_type.group(1) in {'Node', 'Model'} or is_collection):
+            node_layers = self._node_layers(obj)
+            if node_layers is not None:
                 overrides['layers'] = (node_layers, True)
 
         for key, value in properties.items():
@@ -1712,9 +1717,7 @@ class BalsamExporter:
                                       '',
                                       f'{I(tabs_)}Node {{',
                                       f'{I(tabs_ + 1)}id: root']
-                    if 'Node.layers' in properties:
-                        out_file_data_.append(
-                            f'{I(tabs_ + 1)}layers: {custom_qml_value(properties["Node.layers"], obj.name)}')
+                    out_file_data_.append(f'{I(tabs_ + 1)}layers: parent.layers')
                     out_file_data_.extend(
                         f'{I(tabs_ + 1)}property {prop["qml_type"]} {prop["qml_name"]}'
                         for prop in component_qml_properties)

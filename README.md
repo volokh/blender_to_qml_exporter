@@ -359,10 +359,13 @@ To assign a Qt Quick 3D node layer, add an object custom property named
 `Node.layers`. It is emitted as the existing `layers` member rather than
 declared as a new property. It is assigned only to generated QML `Node` and
 `Model` roots, not specialized types such as rigid bodies, triggers, or
-Shipmate controls. The value is inherited by the object's exported children; a
-child's own `Node.layers` value starts a new override for its subtree.
+Shipmate controls. The value is inherited by the object's exported children as
+`layers: root.layers`; a child's own `Node.layers` value starts a new explicit
+override for its subtree.
 For linked collection instances, `Node.layers` is treated as layer metadata and
-is not converted into an `override_Node_layers` component property.
+is not converted into an `override_Node_layers` component property. The
+instance receives the explicit value while its reusable component uses
+`layers: parent.layers` on its root and `layers: root.layers` on descendants.
 
 **Add → Shipmate → Qml.TriggerBody** creates a trigger marker that reuses the
 exported mesh of either its mesh parent or its mesh child. The mesh source is
