@@ -39,7 +39,11 @@ settings = SimpleNamespace(
 
 with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as folder:
     output = Path(folder)
+    bpy.context.scene.collection['sceneMode'] = '"collection"'
+    bpy.context.scene.collection['self.visible'] = 'root.sceneEnabled'
     collection = bpy.data.collections.new('DoorWithHandle')
+    collection['collectionLabel'] = '"Door collection"'
+    collection['self.visible'] = 'root.doorVisible'
     mesh = bpy.data.meshes.new('DoorGeometry')
     mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
     door = bpy.data.objects.new('Door', mesh)
@@ -55,6 +59,8 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         obj['options'] = {'values': [7, 8], 'label': 'original'}
         obj['booleans'] = {'libraryOnly': True, 'nested': {'oldFlag': False}}
     nested = bpy.data.collections.new('NestedParts')
+    nested['nestedLabel'] = '"Nested parts"'
+    nested['self.enabled'] = 'root.nestedEnabled'
     child = bpy.data.objects.new('NestedMember', None)
     nested.objects.link(child)
     collection.children.link(nested)
@@ -80,6 +86,8 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         data.collections = ['DoorWithHandle']
     linked = data.collections[0]
     assert all(obj.library for obj in linked.all_objects)
+    assert linked['collectionLabel'] == '"Door collection"'
+    assert linked['self.visible'] == 'root.doorVisible'
     library_objects = [obj for obj in bpy.data.objects if obj.library]
     originals = {obj: properties(obj) for obj in library_objects}
     for name, value in [('ClosedInstance', True), ('OpenInstance', False), ('PlainInstance', None)]:
@@ -100,6 +108,12 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
             instance['validator'] = 'hpAir.validatorHp3' if value else 'lpAir.validatorLp3'
             instance['step'] = 2.5 if value else 5.0
         bpy.context.scene.collection.objects.link(instance)
+    local_collection = bpy.data.collections.new('LocalParts')
+    local_collection['localLabel'] = '"Local parts"'
+    local_collection['self.enabled'] = 'root.localEnabled'
+    local_member = bpy.data.objects.new('LocalMember', None)
+    local_collection.objects.link(local_member)
+    bpy.context.scene.collection.children.link(local_collection)
     bpy.context.view_layer.update()
 
     observations = []
@@ -144,6 +158,8 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
                     assert 'booleans' not in props
                 assert 'cycles' not in props
         scene = (output / 'Scene.qml').read_text()
+        assert 'property var sceneMode: "collection"' in scene
+        assert 'visible: root.sceneEnabled' in scene
         types = re.findall(r'^\s*(DoorWithHandle\w*) \{', scene, re.MULTILINE)
         assert len(types) == 3 and set(types) == {'DoorWithHandle'}, scene
         bodies = [(output / 'DoorWithHandle.qml').read_text()]
@@ -174,6 +190,13 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         assert not list(output.glob('*_Props_*.qml'))
         assert 'override_Node_layers' not in scene + bodies[0]
         assert 'property var override_Node_layers' not in scene + bodies[0]
+        assert 'property var collectionLabel: "Door collection"' in bodies[0]
+        assert 'visible: root.doorVisible' in bodies[0]
+        local_component = (output / 'LocalParts.qml').read_text()
+        assert 'property var localLabel: "Local parts"' in local_component
+        assert 'enabled: root.localEnabled' in local_component
+        assert 'property var nestedLabel: "Nested parts"' in bodies[0]
+        assert 'enabled: root.nestedEnabled' in bodies[0]
         assert 'layers: parent.layers' in bodies[0], bodies[0]
         assert bodies[0].count('layers: parent.layers') >= 2, bodies[0]
         assert 'layers: 2' not in bodies[0], bodies[0]
@@ -415,5 +438,20 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
     else:
         raise AssertionError('Expected empty QML expression failure')
     assert {obj: properties(obj) for obj in library_objects} == originals
+
+    conflict = bpy.data.collections.new('ConflictingCollection')
+    conflict['amount'] = 1.0
+    conflict['self.amount'] = '2.0'
+    try:
+        addon.BalsamExporter(
+            str(output / 'CollectionConflict.qml'),
+            settings,
+        )._apply_collection_custom_properties(
+            conflict, ['Node {', '}'])
+    except ValueError as error:
+        assert 'ConflictingCollection' in str(error)
+        assert "'amount'" in str(error) and "'self.amount'" in str(error)
+    else:
+        raise AssertionError('Expected collection property conflict failure')
 
 print('COLLECTION_PROPERTIES_EXPORT_TESTS_OK')

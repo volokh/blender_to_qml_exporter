@@ -715,6 +715,7 @@ class BalsamExporter:
         self._object_property_sources = {}
         self._collection_instance_qml_schemas = {}
         self._written_collection_instance_components = set()
+        self._active_collection_layers = False
         self.node_ids = {}   # blender_name → qml id
         self.uses_shipmate_material = False
         self.uses_physics = False
@@ -1149,36 +1150,33 @@ class BalsamExporter:
                     return custom_qml_value(properties['Node.layers'], obj.name)
                 return 'parent.layers'
             current = current.parent
+        if self._active_collection_layers:
+            return 'parent.layers'
         return None
 
-    def _apply_object_custom_properties(self, obj, lines):
-        """Merge root members before adding children; each generated member is one entry."""
-        properties = self._object_custom_properties(obj)
-        is_collection = obj.instance_type == 'COLLECTION' and obj.instance_collection
-        shipmate_properties = shipmate_custom_property_names(obj) or set()
-        if properties.get("qml_type") == FLOODING_TANK_TYPE:
-            shipmate_properties = shipmate_properties | FLOODING_TANK_PROPERTIES
-        overrides = {}
-        root_type = re.match(r'\s*([A-Za-z_][\w.]*)\s*\{', lines[0] or '')
-        if root_type is not None and (
-                root_type.group(1) in {'Node', 'Model'} or is_collection):
-            node_layers = self._node_layers(obj)
-            if node_layers is not None:
-                overrides['layers'] = (node_layers, True)
-
+    def _apply_custom_properties(self, owner_name, properties, lines,
+                                 shipmate_properties=None,
+                                 is_collection_instance=False,
+                                 overrides=None):
+        shipmate_properties = shipmate_properties or set()
+        overrides = dict(overrides or {})
         for key, value in properties.items():
+            if key.startswith('self.') and key[5:] in properties:
+                raise ValueError(
+                    f"{owner_name}: custom properties {key[5:]!r} and {key!r} "
+                    "cannot both be present")
             if key == 'Node.layers':
                 continue
             explicit = key.startswith('self.')
             if key in shipmate_properties:
                 continue
-            if is_collection and not explicit:
+            if is_collection_instance and not explicit:
                 continue
             name = key[5:] if explicit else key
             if not re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*', name, re.ASCII):
-                raise ValueError(f"{obj.name}: invalid QML custom property name {key!r}")
+                raise ValueError(f"{owner_name}: invalid QML custom property name {key!r}")
             if not explicit and name == 'id':
-                raise ValueError(f"{obj.name}: use self.id to assign a QML id")
+                raise ValueError(f"{owner_name}: use self.id to assign a QML id")
             overrides[name] = (value, explicit)
         if not overrides:
             return lines
@@ -1205,32 +1203,73 @@ class BalsamExporter:
             if declaration and explicit:
                 prefix = f'{declaration} {name}'
             elif declaration:
-                qml_type = custom_qml_type(value, obj.name, name, self.s.report)
+                qml_type = custom_qml_type(value, owner_name, name, self.s.report)
                 prefix = f'{declaration.rsplit(None, 1)[0]} {qml_type} {name}'
             else:
                 prefix = name
-            result.append(f'{indent}{prefix}: {custom_qml_value(value, obj.name)}')
+            result.append(f'{indent}{prefix}: {custom_qml_value(value, owner_name)}')
 
         additions = []
         for name, (value, explicit) in overrides.items():
             if name in found:
                 continue
             declares_property = (not explicit or (
-                name in properties and name not in shipmate_properties and not is_collection))
+                name in properties and name not in shipmate_properties
+                and not is_collection_instance))
             if not declares_property:
                 prefix = name
             else:
                 if (not re.fullmatch(r'[a-z_]\w*', name, re.ASCII)
                         or name in QML_RESERVED_NAMES):
                     raise ValueError(
-                        f"{obj.name}: {name!r} cannot be declared as a QML property; "
+                        f"{owner_name}: {name!r} cannot be declared as a QML property; "
                         "use self.<name> to assign an existing QML member")
                 declared_value = properties[name] if explicit else value
-                qml_type = custom_qml_type(declared_value, obj.name, name, self.s.report)
+                qml_type = custom_qml_type(declared_value, owner_name, name, self.s.report)
                 prefix = f'property {qml_type} {name}'
-            additions.append(f'{indent}{prefix}: {custom_qml_value(value, obj.name)}')
+            additions.append(f'{indent}{prefix}: {custom_qml_value(value, owner_name)}')
         result[1:1] = additions
         return result
+
+    def _apply_object_custom_properties(self, obj, lines):
+        """Merge root members before adding children; each generated member is one entry."""
+        properties = self._object_custom_properties(obj)
+        is_collection_instance = (
+            obj.instance_type == 'COLLECTION' and obj.instance_collection)
+        shipmate_properties = shipmate_custom_property_names(obj) or set()
+        if properties.get("qml_type") == FLOODING_TANK_TYPE:
+            shipmate_properties = shipmate_properties | FLOODING_TANK_PROPERTIES
+        overrides = {}
+        root_type = re.match(r'\s*([A-Za-z_][\w.]*)\s*\{', lines[0] or '')
+        if root_type is not None and (
+                root_type.group(1) in {'Node', 'Model'} or is_collection_instance):
+            node_layers = self._node_layers(obj)
+            if node_layers is not None:
+                overrides['layers'] = (node_layers, True)
+        return self._apply_custom_properties(
+            obj.name, properties, lines, shipmate_properties,
+            is_collection_instance, overrides)
+
+    def _apply_collection_custom_properties(self, collection, lines,
+                                            inherit_layers=False):
+        properties = custom_properties(collection)
+        overrides = {}
+        if 'Node.layers' in properties:
+            overrides['layers'] = (properties['Node.layers'], True)
+        elif inherit_layers:
+            overrides['layers'] = ('parent.layers', True)
+        return self._apply_custom_properties(
+            collection.name, properties, lines, overrides=overrides)
+
+    @contextmanager
+    def _collection_layer_scope(self, collection, force=False):
+        previous = self._active_collection_layers
+        self._active_collection_layers = (
+            force or previous or 'Node.layers' in custom_properties(collection))
+        try:
+            yield
+        finally:
+            self._active_collection_layers = previous
 
     def _trigger_body_mesh_source(self, obj, d, instance_matrix,
                                   export_parent_matrix, render_objects,
@@ -1702,30 +1741,36 @@ class BalsamExporter:
                                 exported_world, reference_world)
                         component_qml_properties = self._collection_instance_qml_schemas.get(
                             obj.instance_collection, qml_properties)
-                        data_ = self.process_collection(
-                            obj.instance_collection, tabs=tabs_ + 1,
-                            instance_matrix=collection_matrix, export_parent_matrix=exported_world, reference_parent_matrix=reference_world)
+                        with self._collection_layer_scope(
+                                obj.instance_collection, force=True):
+                            data_ = self.process_collection(
+                                obj.instance_collection, tabs=tabs_ + 1,
+                                instance_matrix=collection_matrix,
+                                export_parent_matrix=exported_world,
+                                reference_parent_matrix=reference_world,
+                                split_local_collections=True)
 
+                    component_lines_ = [f'{I(tabs_)}Node {{',
+                                        f'{I(tabs_ + 1)}id: root']
+                    component_lines_.extend(
+                        f'{I(tabs_ + 1)}property {prop["qml_type"]} {prop["qml_name"]}'
+                        for prop in component_qml_properties)
+                    component_lines_.extend(data_)
+                    component_lines_.append(f'{I(tabs_)}}}')
+                    component_lines_ = self._apply_collection_custom_properties(
+                        obj.instance_collection, component_lines_,
+                        inherit_layers=True)
                     out_file_data_ = ['import QtQuick',
                                       'import QtQuick3D',
                                       'import QtQuick3D.SpatialAudio' if any(
                                           'LM.SpatialSound {' in block for block in data_) else '',
                                       'import QtQuick3D.Physics' if self.uses_physics else '',
                                       'import LogicModule as LM' if uses_logic_module(
-                                          "\n".join(data_)) else '',
+                                          "\n".join(component_lines_)) else '',
                                       'import "."',
                                       '',
-                                      f'{I(tabs_)}Node {{',
-                                      f'{I(tabs_ + 1)}id: root']
-                    out_file_data_.append(f'{I(tabs_ + 1)}layers: parent.layers')
-                    out_file_data_.extend(
-                        f'{I(tabs_ + 1)}property {prop["qml_type"]} {prop["qml_name"]}'
-                        for prop in component_qml_properties)
-                    # f'{I(tabs_+1)}id: root' if any(is_qml_property_animation(child) and child.parent is None for child in obj.instance_collection.all_objects) else '']
-                    # out_file_data_.extend(lines)
-                    out_file_data_.extend(data_)
+                                      *component_lines_]
                     qml_text_ = "\n".join(out_file_data_)
-                    qml_text_ += f'\n{I(tabs_)}}}'
                     component_path_ = self.root / f'{col_name_}.qml'
                     if col_name_ not in self._written_collection_instance_components:
                         component_path_.write_text(format_transform_properties(qml_text_, self.transform_precision), encoding='utf-8')
@@ -1822,15 +1867,16 @@ class BalsamExporter:
         material_keys_ = set()
         self._active_collection_materials.append(material_keys_)
         try:
-            component_['body'] = self.process_collection(
-                collection,
-                tabs=1,
-                offset=offset,
-                instance_matrix=instance_matrix,
-                export_parent_matrix=export_parent_matrix,
-                reference_parent_matrix=reference_parent_matrix,
-                split_local_collections=True,
-            )
+            with self._collection_layer_scope(collection, force=True):
+                component_['body'] = self.process_collection(
+                    collection,
+                    tabs=1,
+                    offset=offset,
+                    instance_matrix=instance_matrix,
+                    export_parent_matrix=export_parent_matrix,
+                    reference_parent_matrix=reference_parent_matrix,
+                    split_local_collections=True,
+                )
         except Exception:
             component_['built'] = False
             raise
@@ -1876,6 +1922,14 @@ class BalsamExporter:
             if body_:
                 lines_.extend(['', body_])
             lines_.append('}')
+            root_lines_ = lines_[lines_.index('Node {'):]
+            root_lines_ = self._apply_collection_custom_properties(
+                component_['collection'], root_lines_,
+                inherit_layers=True)
+            if (uses_logic_module('\n'.join(root_lines_))
+                    and 'import LogicModule as LM' not in lines_):
+                lines_.insert(lines_.index('import "."'), 'import LogicModule as LM')
+            lines_ = lines_[:lines_.index('Node {')] + root_lines_
             (self.root / component_['file']
              ).write_text(format_transform_properties('\n'.join(lines_) + '\n', self.transform_precision), encoding='utf-8')
             self.component_files.add(component_['file'])
@@ -1902,11 +1956,23 @@ class BalsamExporter:
                     node_blocks_.append(
                         f'{"    " * tabs}{component_type_} {{}}')
                 else:
-                    node_blocks_.extend(self.process_collection(
-                        child_, tabs=tabs, offset=col_offs_, instance_matrix=instance_matrix,
-                        export_parent_matrix=export_parent_matrix, render_objects=render_objects,
-                        reference_parent_matrix=reference_parent_matrix,
-                        split_local_collections=split_local_collections and child_.library is None))
+                    with self._collection_layer_scope(child_, force=True):
+                        child_lines_ = self.process_collection(
+                            child_, tabs=tabs + 1, offset=col_offs_,
+                            instance_matrix=instance_matrix,
+                            export_parent_matrix=export_parent_matrix,
+                            render_objects=render_objects,
+                            reference_parent_matrix=reference_parent_matrix,
+                            split_local_collections=(
+                                split_local_collections and child_.library is None))
+                    collection_lines_ = [
+                        f'{"    " * tabs}Node {{',
+                        *child_lines_,
+                        f'{"    " * tabs}}}',
+                    ]
+                    node_blocks_.extend(
+                        self._apply_collection_custom_properties(
+                            child_, collection_lines_, inherit_layers=True))
 
         # self elements in collection
         for obj_ in collection.objects:
@@ -1915,8 +1981,9 @@ class BalsamExporter:
                   obj_.parent.name if obj_.parent else None}, hide_render: {obj_.hide_render} {", IGNORING..." if not renderable_ else ""}')
             if renderable_:
                 objs_.append(f'{obj_.name}')
-                node_blocks_.extend(self._obj_qml(obj_, d=tabs, offset=col_offs_, instance_matrix=instance_matrix,
-                                    export_parent_matrix=export_parent_matrix, render_objects=render_objects, reference_parent_matrix=reference_parent_matrix))
+                with self._collection_layer_scope(collection):
+                    node_blocks_.extend(self._obj_qml(obj_, d=tabs, offset=col_offs_, instance_matrix=instance_matrix,
+                                        export_parent_matrix=export_parent_matrix, render_objects=render_objects, reference_parent_matrix=reference_parent_matrix))
 
         self.s.report({"INFO"}, f'root objs: {objs_}')
         return node_blocks_
@@ -1930,6 +1997,12 @@ class BalsamExporter:
         # Process all top-level objects
         node_blocks = self.process_collection(
             scene.collection, tabs=1, split_local_collections=True)
+        scene_root_lines_ = ["Node {", "    id: root"]
+        if self.with_object_name:
+            scene_root_lines_.append(f"    objectName: '{stem}'")
+        scene_root_lines_.append("}")
+        scene_root_lines_ = self._apply_collection_custom_properties(
+            scene.collection, scene_root_lines_)
 
         # node_blocks = []
         # for obj in [o for o in scene.objects if o.parent is None]:
@@ -1954,6 +2027,7 @@ class BalsamExporter:
             mat_section += reindented + "\n\n"
 
         scene_body = mat_section + \
+            "\n".join(scene_root_lines_) + \
             "\n".join(node_blocks) + \
             "\n".join(self.static_collision_blocks) + anim
         imports += [""]
@@ -1966,9 +2040,7 @@ class BalsamExporter:
         qml = f'// {stem}.qml\n' + '\n'.join(imports)
         qml += f"\n\n// Qt Quick 3D — exported by Blender Qt qml Exporter\n"
         qml += f"// Native .mesh files — no balsam conversion step required\n\n"
-        qml += "Node {\n    id: root"
-        if self.with_object_name:
-            qml += f"\n    objectName: '{stem}'"
+        qml += "\n".join(scene_root_lines_[:-1])
         # if self.s.convert_coords:
         #    qml += f"\n    scale: Qt.vector3d(100., 100., 100.)"
 

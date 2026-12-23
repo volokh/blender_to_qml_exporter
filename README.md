@@ -163,6 +163,11 @@ parent QML. No forwarding bindings are added automatically.
 
 - Collection instances reference generated QML components. Repeated instances
   reuse source geometry where possible.
+- Custom properties authored directly on a Blender collection are exported on
+  that collection's generated QML `Node`. Unprefixed properties are declared
+  with their inferred QML type, while `self.*` properties directly assign an
+  existing member. This applies to reusable collection components, scene
+  collection roots, and nested collection components.
 - Custom properties on a collection-instance EMPTY override matching custom
   properties on every object in the instantiated collection during export,
   including parented objects, child collections, and nested collection instances.
