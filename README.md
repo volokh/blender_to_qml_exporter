@@ -355,6 +355,12 @@ as `active`; on `Qml.MaterialSwitcher` it exports as `activated`. Use
 `self.view` to override the default target. Other custom properties follow the
 object-property rules above.
 
+To assign a Qt Quick 3D node layer, add an object custom property named
+`Node.layers`. It is emitted as the existing `layers` member rather than
+declared as a new property. The value is inherited by the object's exported
+children; a child's own `Node.layers` value starts a new override for its
+subtree.
+
 **Add → Shipmate → Qml.TriggerBody** creates a trigger marker that reuses the
 exported mesh of either its mesh parent or its mesh child. The mesh source is
 used by an `LM.ConvexMeshShape` in a `TriggerBody`, so the marker can sit inside

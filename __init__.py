@@ -1131,6 +1131,15 @@ class BalsamExporter:
                 elif key in obj:
                     del obj[key]
 
+    def _node_layers(self, obj):
+        current = obj
+        while current is not None:
+            properties = self._object_custom_properties(current)
+            if 'Node.layers' in properties:
+                return True, properties['Node.layers']
+            current = current.parent
+        return False, None
+
     def _apply_object_custom_properties(self, obj, lines):
         """Merge root members before adding children; each generated member is one entry."""
         properties = self._object_custom_properties(obj)
@@ -1139,7 +1148,13 @@ class BalsamExporter:
         if properties.get("qml_type") == FLOODING_TANK_TYPE:
             shipmate_properties = shipmate_properties | FLOODING_TANK_PROPERTIES
         overrides = {}
+        has_node_layers, node_layers = self._node_layers(obj)
+        if has_node_layers:
+            overrides['layers'] = (node_layers, True)
+
         for key, value in properties.items():
+            if key == 'Node.layers':
+                continue
             explicit = key.startswith('self.')
             if key in shipmate_properties:
                 continue
@@ -1565,6 +1580,10 @@ class BalsamExporter:
                     return lines_
 
                 lines.extend(fill_collision_shape(rigid_body_))
+                has_node_layers, node_layers = self._node_layers(obj)
+                if has_node_layers:
+                    lines.insert(
+                        1, f'{I(d + 1)}layers: {custom_qml_value(node_layers, obj.name)}')
                 lines.extend(model_lines_)
 
                 # if not is_identity_scale(sc):

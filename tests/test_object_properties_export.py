@@ -62,6 +62,7 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
     child['self.id'] = 'customChild'
     child['self.objectName'] = '"childOverride"'
     child['count'] = 9
+    node['Node.layers'] = 'root.overlayLayers'
     text = exported(exporter, node)
     for expected in [
         'id: customNode', 'id: customChild',
@@ -73,12 +74,25 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
         'property var values: [1, 2, 3]',
         'objectName: "explicitOverride"', 'position: Qt.vector3d(4, 5, 6)',
         'objectName: "childOverride"', 'property int count: 9',
+        'layers: root.overlayLayers',
     ]:
         assert expected in text, (expected, text)
     assert 'plainOverride' not in text and 'CustomNode"' not in text, text
     assert 'self.' not in text and 'property var objectName' not in text, text
     assert 'booleans:' not in text and 'cycles:' not in text and '_RNA_UI' not in text, text
+    assert text.count('layers: root.overlayLayers') == 2, text
+    assert 'property var layers:' not in text, text
     assert exporter.node_ids[node.name] == 'customNode'
+
+    grandchild = empty('LayerGrandchild', child)
+    child['Node.layers'] = 'root.controlLayers'
+    layered = exported(exporter, node)
+    assert layered.count('layers: root.overlayLayers') == 1, layered
+    assert layered.count('layers: root.controlLayers') == 2, layered
+    assert 'property var layers:' not in layered, layered
+    del child['Node.layers']
+    del node['Node.layers']
+    bpy.data.objects.remove(grandchild, do_unlink=True)
     assert addon.custom_qml_type(2 ** 40, node.name, 'wideInteger', settings.report) == 'var'
     assert any('outside QML int range' in message for _, message in messages), messages
     if '--' in sys.argv:
@@ -180,9 +194,12 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
     bpy.context.view_layer.objects.active = model
     model.select_set(True)
     bpy.ops.rigidbody.object_add()
+    model['Node.layers'] = 4
     text = exported(exporter, model)
     assert text.index('DynamicRigidBody {') < text.index('Model {') < text.index('id: customModel'), text
     assert len(re.findall(r'^\s*id: customModel$', text, re.MULTILINE)) == 1, text
+    assert text.count('layers: 4') == 3, text
+    assert text.index('layers: 4') < text.index('Model {'), text
 
     for kind, data in [
         ('Camera', bpy.data.cameras.new('CustomCameraData')),
