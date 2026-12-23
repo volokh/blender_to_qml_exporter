@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
     assert 'self.' not in text and 'property var objectName' not in text, text
     assert 'booleans:' not in text and 'cycles:' not in text and '_RNA_UI' not in text, text
     assert text.count('layers: root.overlayLayers') == 1, text
-    assert text.count('layers: root.layers') == 1, text
+    assert text.count('layers: parent.layers') == 1, text
     assert 'property var layers:' not in text, text
     assert exporter.node_ids[node.name] == 'customNode'
 
@@ -90,7 +90,7 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
     layered = exported(exporter, node)
     assert layered.count('layers: root.overlayLayers') == 1, layered
     assert layered.count('layers: root.controlLayers') == 1, layered
-    assert layered.count('layers: root.layers') == 1, layered
+    assert layered.count('layers: parent.layers') == 1, layered
     assert 'property var layers:' not in layered, layered
 
     hatch = empty('LayeredHatch', node)

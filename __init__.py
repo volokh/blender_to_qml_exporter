@@ -1147,7 +1147,7 @@ class BalsamExporter:
                     current, custom_properties(current))
                 if current is obj and 'Node.layers' in authored:
                     return custom_qml_value(properties['Node.layers'], obj.name)
-                return 'root.layers'
+                return 'parent.layers'
             current = current.parent
         return None
 
