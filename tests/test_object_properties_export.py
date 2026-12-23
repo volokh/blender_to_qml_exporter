@@ -210,9 +210,10 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
     text = exported(exporter, model)
     assert text.index('DynamicRigidBody {') < text.index('Model {') < text.index('id: customModel'), text
     assert len(re.findall(r'^\s*id: customModel$', text, re.MULTILINE)) == 1, text
-    assert text.count('layers: 4') == 1, text
-    assert 'DynamicRigidBody {\n    layers: 4' not in text, text
-    assert text.index('Model {') < text.index('layers: 4'), text
+    assert text.count('layers: 4') == 2, text
+    assert 'DynamicRigidBody {\n    layers: 4' in text, text
+    assert text.index('layers: 4') < text.index('Model {'), text
+    assert 'Model {\n        layers: 4' in text, text
     assert 'LM.PropertyAnimation {\n            layers:' not in text, text
 
     layer_parent = empty('RigidLayerParent')

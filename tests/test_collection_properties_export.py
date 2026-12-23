@@ -117,7 +117,21 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
     bpy.context.scene.collection.children.link(local_collection)
     layered_collection = bpy.data.collections.new('LayeredParts')
     layered_collection['Node.layers'] = 6
-    layered_collection.objects.link(bpy.data.objects.new('LayeredMember', None))
+    layered_member = bpy.data.objects.new('LayeredMember', None)
+    layered_collection.objects.link(layered_member)
+    layered_model_mesh = bpy.data.meshes.new('LayeredModelMesh')
+    layered_model_mesh.from_pydata(
+        [(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+    layered_model = bpy.data.objects.new('LayeredModel', layered_model_mesh)
+    layered_model.parent = layered_member
+    layered_collection.objects.link(layered_model)
+    override_node = bpy.data.objects.new('LayerOverride', None)
+    override_node['Node.layers'] = 9
+    override_node.parent = layered_model
+    layered_collection.objects.link(override_node)
+    override_child = bpy.data.objects.new('LayerOverrideChild', None)
+    override_child.parent = override_node
+    layered_collection.objects.link(override_child)
     bpy.context.scene.collection.children.link(layered_collection)
     bpy.context.view_layer.update()
 
@@ -203,6 +217,10 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         assert 'layers:' not in local_component
         layered_component = (output / 'LayeredParts.qml').read_text()
         assert 'layers: parent.layers' in layered_component
+        assert layered_component.count('layers: parent.layers') == 4, layered_component
+        assert 'layers: 9' in layered_component, layered_component
+        assert layered_component.index('layers: 9') < layered_component.index(
+            'objectName: "LayerOverrideChild"'), layered_component
         assert 'layers: 6' in scene
         assert 'property var nestedLabel: "Nested parts"' in bodies[0]
         assert 'enabled: root.nestedEnabled' in bodies[0]
@@ -463,5 +481,28 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         assert "'amount'" in str(error) and "'self.amount'" in str(error)
     else:
         raise AssertionError('Expected collection property conflict failure')
+
+    for obj in list(bpy.context.scene.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    source_collection = bpy.data.collections.new('CollectionLayerSource')
+    source_collection['Node.layers'] = 'ContentLayer.Layer3'
+    source_mesh = bpy.data.meshes.new('CollectionLayerMesh')
+    source_mesh.from_pydata(
+        [(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+    source_model = bpy.data.objects.new('CollectionLayerModel', source_mesh)
+    source_collection.objects.link(source_model)
+    source_instance = bpy.data.objects.new('CollectionLayerInstance', None)
+    source_instance.instance_type = 'COLLECTION'
+    source_instance.instance_collection = source_collection
+    bpy.context.scene.collection.objects.link(source_instance)
+    source_exporter = addon.BalsamExporter(
+        str(output / 'CollectionLayer.qml'), settings)
+    source_exporter.export()
+    source_main = (output / 'CollectionLayer.qml').read_text()
+    source_component = (output / 'CollectionLayerSource.qml').read_text()
+    assert 'layers: ContentLayer.Layer3' in source_main, source_main
+    assert 'layers: parent.layers' in source_component, source_component
+    assert source_component.index('Model {') < source_component.index(
+        'layers: parent.layers', source_component.index('Model {')), source_component
 
 print('COLLECTION_PROPERTIES_EXPORT_TESTS_OK')

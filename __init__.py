@@ -1660,8 +1660,8 @@ class BalsamExporter:
 
                 lines.extend(fill_collision_shape(rigid_body_))
                 node_layers = self._node_layers(obj)
-                if node_layers == 'parent.layers':
-                    lines.insert(1, f'{I(d + 1)}layers: parent.layers')
+                if node_layers is not None:
+                    lines.insert(1, f'{I(d + 1)}layers: {node_layers}')
                 lines.extend(model_lines_)
 
                 # if not is_identity_scale(sc):
