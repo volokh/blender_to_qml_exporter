@@ -42,6 +42,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
     bpy.context.scene.collection['sceneMode'] = '"collection"'
     bpy.context.scene.collection['self.visible'] = 'root.sceneEnabled'
     collection = bpy.data.collections.new('DoorWithHandle')
+    collection['Node.layers'] = 3
     collection['collectionLabel'] = '"Door collection"'
     collection['self.visible'] = 'root.doorVisible'
     mesh = bpy.data.meshes.new('DoorGeometry')
@@ -114,6 +115,10 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
     local_member = bpy.data.objects.new('LocalMember', None)
     local_collection.objects.link(local_member)
     bpy.context.scene.collection.children.link(local_collection)
+    layered_collection = bpy.data.collections.new('LayeredParts')
+    layered_collection['Node.layers'] = 6
+    layered_collection.objects.link(bpy.data.objects.new('LayeredMember', None))
+    bpy.context.scene.collection.children.link(layered_collection)
     bpy.context.view_layer.update()
 
     observations = []
@@ -196,13 +201,17 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         assert 'property var localLabel: "Local parts"' in local_component
         assert 'enabled: root.localEnabled' in local_component
         assert 'layers:' not in local_component
+        layered_component = (output / 'LayeredParts.qml').read_text()
+        assert 'layers: parent.layers' in layered_component
+        assert 'layers: 6' in scene
         assert 'property var nestedLabel: "Nested parts"' in bodies[0]
         assert 'enabled: root.nestedEnabled' in bodies[0]
         assert 'layers: parent.layers' in bodies[0], bodies[0]
         assert bodies[0].count('layers: parent.layers') >= 2, bodies[0]
-        assert 'layers: 2' not in bodies[0], bodies[0]
+        assert 'layers: 2' not in bodies[0] and 'layers: 3' not in bodies[0], bodies[0]
         assert 'layers: root.override_Node_layers' not in bodies[0]
         assert 'layers: 2' in scene and 'layers: 4' in scene, scene
+        assert 'layers: 3' in scene, scene
         assert 'closed: true' in scene
         assert 'closed: false' in scene
         assert 'newProperty: ClosedInstance' in scene

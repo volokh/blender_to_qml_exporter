@@ -371,8 +371,10 @@ collection's generated `Node`); otherwise no `layers` member is written. A
 child's own `Node.layers` value starts a new explicit override for its subtree.
 For linked collection instances, `Node.layers` is treated as layer metadata and
 is not converted into an `override_Node_layers` component property. The
-instance receives the explicit value while its reusable component uses
-`layers: parent.layers` on its root and descendants.
+instance receives the explicit value from the instance or, when absent, from
+the collection's own custom property. Its reusable component uses
+`layers: parent.layers` on its root and descendants, so different users of the
+same collection can use different layers.
 
 **Add → Shipmate → Qml.TriggerBody** creates a trigger marker that reuses the
 exported mesh of either its mesh parent or its mesh child. The mesh source is

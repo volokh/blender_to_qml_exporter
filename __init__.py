@@ -1279,10 +1279,10 @@ class BalsamExporter:
                                             inherit_layers=False):
         properties = custom_properties(collection)
         overrides = {}
-        if 'Node.layers' in properties:
-            overrides['layers'] = (properties['Node.layers'], True)
-        elif inherit_layers:
+        if inherit_layers:
             overrides['layers'] = ('parent.layers', True)
+        elif 'Node.layers' in properties:
+            overrides['layers'] = (properties['Node.layers'], True)
         return self._apply_custom_properties(
             collection.name, properties, lines, overrides=overrides)
 
@@ -1790,7 +1790,8 @@ class BalsamExporter:
                     component_lines_.append(f'{I(tabs_)}}}')
                     component_lines_ = self._apply_collection_custom_properties(
                         obj.instance_collection, component_lines_,
-                        inherit_layers=self._node_layers(obj) is not None)
+                        inherit_layers=(
+                            obj.instance_collection in self._layered_collections))
                     out_file_data_ = ['import QtQuick',
                                       'import QtQuick3D',
                                       'import QtQuick3D.SpatialAudio' if any(
@@ -1819,6 +1820,14 @@ class BalsamExporter:
                         f"{I(d + 1)}position: Qt.vector3d{pos}",
                         f"{I(d + 1)}eulerRotation: Qt.vector3d{rot}",
                         f"{I(d + 1)}scale: Qt.vector3d{sc}"]
+                    collection_properties_ = custom_properties(
+                        obj.instance_collection)
+                    if ('Node.layers' not in properties
+                            and 'Node.layers' in collection_properties_):
+                        lines.insert(
+                            1,
+                            f'{I(d + 1)}layers: '
+                            f'{custom_qml_value(collection_properties_["Node.layers"], obj.name)}')
 
                     '''
                     for cobj in obj.instance_collection.all_objects:
@@ -1984,8 +1993,19 @@ class BalsamExporter:
                         child_, offset=col_offs_, instance_matrix=instance_matrix,
                         export_parent_matrix=export_parent_matrix,
                         reference_parent_matrix=reference_parent_matrix)
-                    node_blocks_.append(
-                        f'{"    " * tabs}{component_type_} {{}}')
+                    component_instance_lines_ = [
+                        f'{"    " * tabs}{component_type_} {{']
+                    child_properties_ = custom_properties(child_)
+                    if 'Node.layers' in child_properties_:
+                        component_instance_lines_.append(
+                            f'{"    " * (tabs + 1)}layers: '
+                            f'{custom_qml_value(child_properties_["Node.layers"], child_.name)}')
+                    elif child_ in self._layered_collections:
+                        component_instance_lines_.append(
+                            f'{"    " * (tabs + 1)}layers: parent.layers')
+                    component_instance_lines_.append(
+                        f'{"    " * tabs}}}')
+                    node_blocks_.extend(component_instance_lines_)
                 else:
                     with self._collection_layer_scope(child_):
                         child_lines_ = self.process_collection(
@@ -2004,7 +2024,9 @@ class BalsamExporter:
                     node_blocks_.extend(
                         self._apply_collection_custom_properties(
                             child_, collection_lines_,
-                            inherit_layers=child_ in self._layered_collections))
+                            inherit_layers=(
+                                child_ in self._layered_collections
+                                and 'Node.layers' not in custom_properties(child_))))
 
         # self elements in collection
         for obj_ in collection.objects:
