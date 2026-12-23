@@ -211,9 +211,20 @@ with tempfile.TemporaryDirectory(prefix='blender-object-properties-') as folder:
     assert text.index('DynamicRigidBody {') < text.index('Model {') < text.index('id: customModel'), text
     assert len(re.findall(r'^\s*id: customModel$', text, re.MULTILINE)) == 1, text
     assert text.count('layers: 4') == 1, text
+    assert 'DynamicRigidBody {\n    layers: 4' not in text, text
     assert text.index('Model {') < text.index('layers: 4'), text
-    assert 'DynamicRigidBody {\n    layers:' not in text, text
     assert 'LM.PropertyAnimation {\n            layers:' not in text, text
+
+    layer_parent = empty('RigidLayerParent')
+    layer_parent['Node.layers'] = 8
+    model.parent = layer_parent
+    del model['Node.layers']
+    text = exported(exporter, layer_parent)
+    assert 'DynamicRigidBody {\n        layers: parent.layers' in text, text
+    assert 'Model {\n            layers: parent.layers' in text, text
+    assert 'LM.PropertyAnimation {\n            layers:' not in text, text
+    model.parent = None
+    bpy.data.objects.remove(layer_parent, do_unlink=True)
 
     for kind, data in [
         ('Camera', bpy.data.cameras.new('CustomCameraData')),

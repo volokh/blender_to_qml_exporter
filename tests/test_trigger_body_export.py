@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix='blender-trigger-body-') as folder:
     assert qml.count('Model {') == 1 and qml.count('TriggerBody {') == 1, qml
     assert qml.count('layers: 2') == 1, qml
     assert qml.index('Model {') < qml.index('layers: 2') < qml.index('TriggerBody {'), qml
-    assert 'TriggerBody {\n        layers:' not in qml, qml
+    assert 'TriggerBody {\n        layers: parent.layers' in qml, qml
 
     clear_scene()
     exporter = make_exporter(output)
@@ -96,6 +96,14 @@ with tempfile.TemporaryDirectory(prefix='blender-trigger-body-') as folder:
     assert qml.count('Model {') == 1, qml
     assert 'onBodyEntered: console.log("enter")' in qml, qml
     assert 'onBodyExited: console.log("exit")' in qml, qml
+
+    layer_parent = bpy.data.objects.new('TriggerLayerParent', None)
+    bpy.context.collection.objects.link(layer_parent)
+    layer_parent['Node.layers'] = 8
+    trigger.parent = layer_parent
+    bpy.context.view_layer.update()
+    qml = '\n'.join(exporter._obj_qml(layer_parent, d=0))
+    assert 'TriggerBody {\n        layers: parent.layers' in qml, qml
 
     trigger['onBodyEntered'] = ''
     trigger['onBodyExited'] = ''

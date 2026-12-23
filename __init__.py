@@ -1241,11 +1241,14 @@ class BalsamExporter:
             shipmate_properties = shipmate_properties | FLOODING_TANK_PROPERTIES
         overrides = {}
         root_type = re.match(r'\s*([A-Za-z_][\w.]*)\s*\{', lines[0] or '')
-        if root_type is not None and (
-                root_type.group(1) in {'Node', 'Model'} or is_collection_instance):
+        if root_type is not None:
+            qml_root_type = root_type.group(1)
             node_layers = self._node_layers(obj)
-            if node_layers is not None:
-                overrides['layers'] = (node_layers, True)
+            if (qml_root_type in {'Node', 'Model'} or
+                    (qml_root_type in {'StaticRigidBody', 'DynamicRigidBody', 'TriggerBody'}
+                     and node_layers == 'parent.layers') or is_collection_instance):
+                if node_layers is not None:
+                    overrides['layers'] = (node_layers, True)
         return self._apply_custom_properties(
             obj.name, properties, lines, shipmate_properties,
             is_collection_instance, overrides)
@@ -1632,6 +1635,9 @@ class BalsamExporter:
                     return lines_
 
                 lines.extend(fill_collision_shape(rigid_body_))
+                node_layers = self._node_layers(obj)
+                if node_layers == 'parent.layers':
+                    lines.insert(1, f'{I(d + 1)}layers: parent.layers')
                 lines.extend(model_lines_)
 
                 # if not is_identity_scale(sc):
