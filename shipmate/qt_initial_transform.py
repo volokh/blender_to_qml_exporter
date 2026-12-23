@@ -7,9 +7,12 @@ def snap_to_zero(value, eps=1e-9):
     return 0.0 if abs(value) < eps else value
 
 
-def clean_angle(value, eps=1e-6, digits=4):
-    value = round(math.degrees(value), digits)
-    return 0.0 if abs(value) < eps else value
+def clean_angle(value, eps=None, digits=None):
+    # Keep full precision until the exporter formats the final QML value.
+    value = math.degrees(value)
+    if digits is not None:
+        value = round(value, digits)
+    return 0.0 if eps is not None and abs(value) < eps else value
 
 
 def initial_transform(obj, convert_coords=True):

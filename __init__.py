@@ -11,6 +11,7 @@ from .qt_mesh_validate import validate_qt_mesh
 from .qt_simplifier import MAX_LOD_LEVEL
 from .qt_lod_settings import active_lod_settings, lod_settings_register, lod_settings_unregister
 from .qt_bsdf_mat_importer import mat_to_quick3d
+from .qt_transform_format import roundToPrecesion, format_transform_number, format_transform_properties
 from .shipmate.qt_shipmate import shipmate_register, shipmate_unregister, export_shipmate, shipmate_custom_property_names, ShipmateExportContext
 from .shipmate.qt_flooding_tank import QML_TYPE as FLOODING_TANK_TYPE, PROPERTY_NAMES as FLOODING_TANK_PROPERTIES, flooding_tank_properties
 from .shipmate.qt_step_sound import export_speaker
@@ -210,8 +211,7 @@ def qt_local_trs(obj, convert_coords=True):
     rotation_matrix = rot.to_matrix() @ Matrix.Diagonal(Vector(flips))
     eul = rotation_matrix.to_euler('ZXY')  # Qt Quick 3D Node rotation order.
     signed_scale = tuple(abs(scale[i]) * preferred[i] for i in range(3))
-    angles = tuple(0.0 if abs(math.degrees(v)) <
-                   1e-5 else math.degrees(v) for v in eul)
+    angles = tuple(math.degrees(v) for v in eul)
     return tuple(loc), angles, signed_scale
 
 
@@ -506,7 +506,7 @@ def camera_qml(obj, d=2, convert_coords=False, with_object_name=True):
 #  Animation → Timeline QML
 # ─────────────────────────────────────────────────────────────────
 
-def anim_qml(scene, node_ids, d=2):
+def anim_qml(scene, node_ids, d=2, precision=roundToPrecesion):
     if not any(o.animation_data and o.animation_data.action
                for o in scene.objects):
         return ""
@@ -555,8 +555,9 @@ def anim_qml(scene, node_ids, d=2):
                 vals = [idx_map[ax].evaluate(fr) if ax in idx_map else 0.0
                         for ax in range(3)]
                 qv = conv(vals)
+                vector = ', '.join(format_transform_number(v, precision) for v in qv)
                 lines.append(f"{I(d + 3)}Keyframe {{ frame: {fr}; "
-                             f"value: Qt.vector3d({qv[0]:.4f},{qv[1]:.4f},{qv[2]:.4f}) }}")
+                             f"value: Qt.vector3d({vector}) }}")
             lines += [f"{I(d + 1)}}}", ""]
 
     lines.append(f"{I(d)}}}")
@@ -686,6 +687,7 @@ class BalsamExporter:
         self.root = Path(filepath).parent
         self.qml_path = Path(filepath)
         self.s = settings
+        self.transform_precision = int(getattr(settings, "roundToPrecesion", roundToPrecesion))
         self.with_object_name = bool(getattr(
             settings, "with_object_name", True) if with_object_name is None else with_object_name)
 
@@ -1468,8 +1470,7 @@ class BalsamExporter:
 
             if rigid_body_ is None:
                 model_lines_.extend([f'{I(model_indent + 1)}position: Qt.vector3d{pos}',
-                                     f'{I(model_indent + 1)
-                                        }eulerRotation: Qt.vector3d{rot}',
+                                     f'{I(model_indent + 1)}eulerRotation: Qt.vector3d{rot}',
                                      f'{I(model_indent + 1)}scale: Qt.vector3d{sc}'])
 
             # if mirror_info:
@@ -1716,7 +1717,7 @@ class BalsamExporter:
                     qml_text_ += f'\n{I(tabs_)}}}'
                     component_path_ = self.root / f'{col_name_}.qml'
                     if col_name_ not in self._written_collection_instance_components:
-                        component_path_.write_text(qml_text_, encoding='utf-8')
+                        component_path_.write_text(format_transform_properties(qml_text_, self.transform_precision), encoding='utf-8')
                         self._written_collection_instance_components.add(col_name_)
                     self.component_files.add(f'{col_name_}.qml')
 
@@ -1865,7 +1866,7 @@ class BalsamExporter:
                 lines_.extend(['', body_])
             lines_.append('}')
             (self.root / component_['file']
-             ).write_text('\n'.join(lines_) + '\n', encoding='utf-8')
+             ).write_text(format_transform_properties('\n'.join(lines_) + '\n', self.transform_precision), encoding='utf-8')
             self.component_files.add(component_['file'])
 
     def process_collection(self, collection, tabs=2, offset=tuple((0, 0, 0)), instance_matrix=None, export_parent_matrix=None,
@@ -1924,8 +1925,8 @@ class BalsamExporter:
         #    node_blocks.extend(self._obj_qml(obj, d=2))
 
         # Animation
-        anim = anim_qml(scene, self.node_ids,
-                        d=1) if self.s.export_animations else ""
+        anim = anim_qml(scene, self.node_ids, d=1,
+                        precision=self.transform_precision) if self.s.export_animations else ""
 
         # ── Assemble QML ──────────────────────────────────────────
         imports = ["import QtQuick", "import QtQuick3D"]
@@ -1980,7 +1981,7 @@ class BalsamExporter:
 
         qml += "\n}\n"
 
-        self.qml_path.write_text(qml, encoding='utf-8')
+        self.qml_path.write_text(format_transform_properties(qml, self.transform_precision), encoding='utf-8')
         self._write_collection_components()
 
         shipmate_material_files = []
@@ -2051,6 +2052,10 @@ class EXPORT_OT_qt_balsam(bpy.types.Operator):
 
     filepath: bpy.props.StringProperty(subtype='FILE_PATH')
     filter_glob: bpy.props.StringProperty(default="*.qml", options={'HIDDEN'})
+
+    roundToPrecesion: bpy.props.IntProperty(
+        name="Transform Precision", default=roundToPrecesion, min=0, max=15,
+        description="Decimal places used when exporting positions, rotations and scales")
 
     with_object_name: bpy.props.BoolProperty(
         name="Object Names", default=True,
@@ -2137,6 +2142,7 @@ class EXPORT_OT_qt_balsam(bpy.types.Operator):
         b.prop(self, "export_lights")
         b.prop(self, "export_animations")
         b.prop(self, "with_object_name")
+        b.prop(self, "roundToPrecesion")
         b2 = lo.box()
         b2.label(text="Mesh", icon='MESH_DATA')
         b2.prop(self, "apply_modifiers")
