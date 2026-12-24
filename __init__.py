@@ -2095,23 +2095,6 @@ class BalsamExporter:
         created_meshes = []
         joined_objects = []
 
-        global_materials = []
-        depsgraph = bpy.context.evaluated_depsgraph_get()
-        for source, _world_matrix in source_objects:
-            evaluated = source.evaluated_get(depsgraph)
-            evaluated_mesh = evaluated.to_mesh()
-            slots = [slot.material for slot in evaluated.material_slots] or [None]
-            used_indices = sorted({polygon.material_index
-                                   for polygon in evaluated_mesh.polygons})
-            evaluated.to_mesh_clear()
-            for index in used_indices:
-                material = slots[index] if 0 <= index < len(slots) else None
-                if material not in global_materials:
-                    global_materials.append(material)
-        global_material_indices = {
-            material: index for index, material in enumerate(global_materials)
-        }
-
         def normalize_uv_layers(mesh):
             layers = list(mesh.uv_layers)
             if not layers:
@@ -2134,27 +2117,6 @@ class BalsamExporter:
             mesh = evaluated_mesh.copy()
             evaluated.to_mesh_clear()
             mesh.name = f'{source.data.name}_Optimized'
-            source_slots = [
-                slot.material for slot in source.material_slots] or [None]
-            fallback_slots = (
-                [slot.material for slot in base_source.material_slots] or [None]
-                if base_source is not None else source_slots)
-            slot_remap = []
-            for index, material in enumerate(source_slots):
-                if material in global_material_indices:
-                    slot_remap.append(global_material_indices[material])
-                else:
-                    fallback = fallback_slots[
-                        min(index, len(fallback_slots) - 1)]
-                    slot_remap.append(global_material_indices.get(fallback, 0))
-            polygon_materials = [
-                polygon.material_index for polygon in mesh.polygons]
-            mesh.materials.clear()
-            for material in global_materials:
-                mesh.materials.append(material)
-            for polygon, old_index in zip(mesh.polygons, polygon_materials):
-                if 0 <= old_index < len(slot_remap):
-                    polygon.material_index = slot_remap[old_index]
             normalize_uv_layers(mesh)
             created_meshes.append(mesh)
             copy = bpy.data.objects.new(name, mesh)
@@ -2162,6 +2124,28 @@ class BalsamExporter:
             bpy.context.scene.collection.objects.link(copy)
             created_names.append(copy.name)
             return copy
+
+        def compact_material_slots(mesh):
+            materials = list(mesh.materials)
+            remap = {}
+            compact = []
+            for polygon in mesh.polygons:
+                material = (
+                    materials[polygon.material_index]
+                    if polygon.material_index < len(materials) else None)
+                if material not in remap:
+                    remap[material] = len(compact)
+                    compact.append(material)
+            polygon_indices = [
+                remap[materials[polygon.material_index]
+                      if polygon.material_index < len(materials) else None]
+                for polygon in mesh.polygons
+            ]
+            mesh.materials.clear()
+            for material in compact:
+                mesh.materials.append(material)
+            for polygon, index in zip(mesh.polygons, polygon_indices):
+                polygon.material_index = index
 
         def join_sources(sources, name):
             copies = [evaluated_copy(
@@ -2175,6 +2159,7 @@ class BalsamExporter:
             bpy.ops.object.join()
             joined = bpy.context.view_layer.objects.active
             joined.name = name
+            compact_material_slots(joined.data)
             joined_objects.append(joined)
             return joined
 

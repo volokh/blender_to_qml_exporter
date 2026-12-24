@@ -1,5 +1,6 @@
 """Run: Blender --background --factory-startup --python-exit-code 1 --python this_file.py."""
 import importlib.util
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -58,7 +59,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     second.data.materials.clear()
     second.data.materials.append(second_material)
     second.data.materials.append(material)
-    second.data.polygons[0].material_index = 1
+    second.data.polygons[0].material_index = 0
     optimized.objects.link(first)
     optimized.objects.link(second)
     false_root = mesh('CollectionObjectBoundary', 1, material)
@@ -170,6 +171,10 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'optimizeMeshes' not in component + boundary_component
     assert 'layers: 3' in scene
     assert component.count('layers: parent.layers') >= 2
+    assert re.search(
+        r'materials: \[\s*mat_OptimizedMaterial\s*,'
+        r'\s*mat_OptimizedMaterial2\s*\]',
+        component), component
     assert 'objectName: "ModifierCollection"' in modifier_component
     assert not list(output.joinpath('meshes').glob('OptimizedCurve*.mesh'))
 
