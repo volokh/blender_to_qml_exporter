@@ -183,6 +183,9 @@ parent QML. No forwarding bindings are added automatically.
   disabled for ordinary exports. Material subsets are remapped globally before
   joining: the same material always uses one subset index, unused slots are
   removed, and subset order follows first use across the optimized sources.
+  Rotation and non-uniform scale from every optimized object are baked into the
+  temporary mesh before joining, so the resulting Model uses a common identity
+  scale and child transforms cannot be distorted by the join's active object.
   The same boolean property can be set on a mesh object. `true` starts a join
   for that mesh and its optimizable children even when its collection is not
   optimized. `false` interrupts an optimization inherited from a parent

@@ -139,6 +139,16 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     object_owned.objects.link(object_instance)
     bpy.context.scene.collection.children.link(object_owned)
 
+    scaled_root = mesh('ScaledOptimizeRoot', 0, material)
+    scaled_root['optimizeMeshes'] = True
+    scaled_root.scale = (2.0, 3.0, 4.0)
+    scaled_child = mesh('ScaledOptimizeChild', 2, material)
+    scaled_child.parent = scaled_root
+    scaled_child.location = (1.0, 0.0, 0.0)
+    scaled_child.scale = (0.5, 0.25, 0.75)
+    object_owned.objects.link(scaled_root)
+    object_owned.objects.link(scaled_child)
+
     empty_root = bpy.data.objects.new('EmptyOptimizer', None)
     empty_root['optimizeMeshes'] = True
     empty_child = mesh('EmptyOptimizerChild', 30, material)
@@ -247,6 +257,15 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'optimizeMeshes' not in object_component
     assert object_component.index('objectName: "ObjectOptimizeRoot"') < (
         object_component.index('ObjectOptimizeBoundary'))
+
+    scaled_qml = (
+        object_component[object_component.index('objectName: "ScaledOptimizeRoot"') - 30:]
+        if 'objectName: "ScaledOptimizeRoot"' in object_component else '')
+    assert 'scale: Qt.vector3d(1, 1, 1)' in scaled_qml, object_component
+    scaled_mesh = addon.validate_qt_mesh(str(
+        output / 'meshes/ScaledOptimizeRoot_OptimizedMesh.mesh'))
+    assert scaled_mesh['meshes'][0]['subsets'][0]['boundsMin'][0] < -1.0
+    assert scaled_mesh['meshes'][0]['subsets'][0]['boundsMax'][0] > 1.0
 
     report = addon.validate_qt_mesh(str(optimized_sources[0]))
     assert report['meshes'][0]['lods'][0]['vertices'] > 9, report

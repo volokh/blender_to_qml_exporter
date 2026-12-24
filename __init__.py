@@ -2169,10 +2169,12 @@ class BalsamExporter:
             mesh = evaluated_mesh.copy()
             evaluated.to_mesh_clear()
             mesh.name = f'{source.data.name}_Optimized'
+            linear_matrix = world_matrix.to_3x3().to_4x4()
+            mesh.transform(linear_matrix)
             normalize_uv_layers(mesh)
             created_meshes.append(mesh)
             copy = bpy.data.objects.new(name, mesh)
-            copy.matrix_world = world_matrix.copy()
+            copy.matrix_world = Matrix.Translation(world_matrix.translation)
             bpy.context.scene.collection.objects.link(copy)
             created_names.append(copy.name)
             return copy
@@ -2359,7 +2361,9 @@ class BalsamExporter:
             if joined is None:
                 return None
             joined.parent = obj.parent
-            joined.matrix_world = obj.matrix_world.copy()
+            joined.matrix_parent_inverse = Matrix.Identity(4)
+            joined.matrix_basis = Matrix.Translation(
+                blender_local_matrix(obj).translation)
             for key, value in self._object_custom_properties(obj).items():
                 if key != 'optimizeMeshes':
                     set_custom_property(joined, key, value)
