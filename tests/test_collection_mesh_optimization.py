@@ -401,12 +401,41 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'objectName: "InstancedProtectedParent"' in traversable_component
     assert 'LM.PropertyAnimation {' in traversable_component
 
+    preserved_source = bpy.data.collections.new(
+        'PreservedInstanceSource')
+    preserved_source['optimizeMeshes'] = False
+    preserved_parent = mesh('PreservedInstanceParent', 40, material)
+    preserved_child = mesh('PreservedInstanceChild', 42, material)
+    preserved_child.parent = preserved_parent
+    preserved_source.objects.link(preserved_parent)
+    preserved_source.objects.link(preserved_child)
+    preserved_instance = bpy.data.objects.new(
+        'PreservedInstance', None)
+    preserved_instance.instance_type = 'COLLECTION'
+    preserved_instance.instance_collection = preserved_source
+    preserved_instance.location.x = 5
+    optimized.objects.link(preserved_instance)
+    bpy.context.view_layer.update()
+    preserved_exporter = addon.BalsamExporter(
+        str(output / 'PreservedInstance.qml'), settings)
+    preserved_exporter.export()
+    preserved_component = (
+        output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
+    assert 'objectName: "PreservedInstance"' not in preserved_component
+    assert 'objectName: "PreservedInstanceParent"' in preserved_component
+    assert 'objectName: "PreservedInstanceChild"' in preserved_component
+    assert preserved_component.index(
+        'objectName: "PreservedInstanceParent"') < (
+            preserved_component.index(
+                'objectName: "PreservedInstanceChild"'))
+
     instance_source['optimizeMeshes'] = False
     protected_exporter = addon.BalsamExporter(
         str(output / 'ProtectedInstance.qml'), settings)
     protected_exporter.export()
     protected_component = (
         output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
-    assert 'objectName: "TraversableInstance"' in protected_component
+    assert 'objectName: "TraversableInstance"' not in protected_component
+    assert 'objectName: "InstancedSourceMesh"' in protected_component
 
 print('COLLECTION_MESH_OPTIMIZATION_TESTS_OK')

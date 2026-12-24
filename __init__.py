@@ -2090,7 +2090,7 @@ class BalsamExporter:
         collection_boundaries = []
 
         def visit_collection(current, prefix=Matrix.Identity(4),
-                             instance_contents=False):
+                             instance_contents=False, preserve_roots=False):
             for child in current.children:
                 if child.hide_render:
                     continue
@@ -2105,7 +2105,13 @@ class BalsamExporter:
                 if obj.instance_collection is not None:
                     setting = collection_optimize_meshes(obj.instance_collection)
                     if setting is False:
-                        object_roots.append(obj)
+                        instance_matrix = (
+                            prefix @ blender_local_matrix(obj)
+                            @ Matrix.Translation(
+                                -obj.instance_collection.instance_offset))
+                        visit_collection(
+                            obj.instance_collection, instance_matrix, True,
+                            preserve_roots=True)
                     else:
                         instance_matrix = (
                             prefix @ blender_local_matrix(obj)
@@ -2116,12 +2122,15 @@ class BalsamExporter:
                     continue
                 if not instance_contents and obj not in render_objects:
                     continue
+                if preserve_roots:
+                    object_roots.append((obj, prefix))
+                    continue
                 if object_optimize_meshes(obj) is False:
-                    object_roots.append(obj)
+                    object_roots.append((obj, prefix))
                     continue
                 plan = self._object_optimization_plan(obj)
                 if plan is None:
-                    object_roots.append(obj)
+                    object_roots.append((obj, prefix))
                     continue
                 planned_sources, planned_boundaries = plan
                 mesh_objects.extend(
@@ -2283,11 +2292,19 @@ class BalsamExporter:
                         reference_parent_matrix=reference_parent_matrix))
 
             for obj in object_roots:
+                if isinstance(obj, tuple):
+                    obj, object_prefix = obj
+                    root_instance_matrix = (
+                        object_prefix
+                        if object_prefix is not None else instance_matrix)
+                else:
+                    root_instance_matrix = instance_matrix
                 blocks.extend(self._obj_qml(
                     obj, d=tabs, offset=offset,
-                    instance_matrix=instance_matrix,
-                    export_parent_matrix=export_parent_matrix,
-                    render_objects=render_objects,
+                    instance_matrix=root_instance_matrix,
+                    export_parent_matrix=(
+                        export_parent_matrix or Matrix.Identity(4)),
+                    render_objects=None,
                     reference_parent_matrix=reference_parent_matrix))
 
             if object_boundaries and blocks:
