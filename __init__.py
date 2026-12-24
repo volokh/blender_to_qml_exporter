@@ -2098,7 +2098,8 @@ class BalsamExporter:
                 if setting is False:
                     collection_boundaries.append(child)
                 else:
-                    visit_collection(child, prefix, instance_contents)
+                    visit_collection(
+                        child, prefix, instance_contents, preserve_roots)
             for obj in current.objects:
                 if obj.parent is not None or obj.hide_render:
                     continue
@@ -2320,6 +2321,14 @@ class BalsamExporter:
                     )).splitlines())
                 joined_lines.append(closing)
                 blocks[0] = "\n".join(joined_lines)
+            elif object_boundaries:
+                for boundary in object_boundaries:
+                    blocks.extend(self._obj_qml(
+                        boundary, d=tabs, offset=offset,
+                        instance_matrix=instance_matrix,
+                        export_parent_matrix=export_parent_matrix,
+                        render_objects=None,
+                        reference_parent_matrix=reference_parent_matrix))
 
         for child in collection_boundaries:
             if split_local_collections and child.library is None:

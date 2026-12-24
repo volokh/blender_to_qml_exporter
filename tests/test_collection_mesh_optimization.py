@@ -438,4 +438,45 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'objectName: "TraversableInstance"' not in protected_component
     assert 'objectName: "InstancedSourceMesh"' in protected_component
 
+    all_protected_source = bpy.data.collections.new(
+        'AllProtectedInstanceSource')
+    all_protected_source['optimizeMeshes'] = True
+    all_protected_parent = mesh(
+        'AllProtectedParent', 50, material)
+    all_protected_child = mesh(
+        'AllProtectedChild', 52, material)
+    all_protected_child.parent = all_protected_parent
+    all_protected_animation = bpy.data.objects.new(
+        'AllProtectedAnimation', None)
+    all_protected_animation['qml_type'] = 'Qml.PropertyAnimation'
+    all_protected_animation['property'] = 'eulerRotation'
+    all_protected_animation.parent = all_protected_parent
+    for item in (
+            all_protected_parent, all_protected_child,
+            all_protected_animation):
+        all_protected_source.objects.link(item)
+    all_protected_instance = bpy.data.objects.new(
+        'AllProtectedInstance', None)
+    all_protected_instance.instance_type = 'COLLECTION'
+    all_protected_instance.instance_collection = all_protected_source
+    optimized.objects.link(all_protected_instance)
+    optimized['optimizeMeshes'] = True
+    bpy.context.view_layer.update()
+    all_protected_exporter = addon.BalsamExporter(
+        str(output / 'AllProtectedInstance.qml'), settings)
+    all_protected_exporter.export()
+    all_protected_qml = (
+        output / 'OptimizedCollection.qml').read_text(
+            encoding='utf-8')
+    assert 'objectName: "AllProtectedParent"' in all_protected_qml
+    assert 'objectName: "AllProtectedChild"' in all_protected_qml
+    assert 'LM.PropertyAnimation {' in all_protected_qml
+
+    expected_joined = addon.validate_qt_mesh(str(
+        output / 'meshes/OptimizedCollection_OptimizedMesh_LODs.mesh'))
+    assert expected_joined['meshes'][0]['lods'][0]['vertices'] >= 3
+    assert 'objectName: "InstancedProtectedParent"' in protected_component
+    assert 'objectName: "InstancedProtectedParent"' in protected_component
+    assert 'LM.PropertyAnimation {' in protected_component
+
 print('COLLECTION_MESH_OPTIMIZATION_TESTS_OK')
