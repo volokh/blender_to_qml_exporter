@@ -89,6 +89,14 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
     assert all(obj.library for obj in linked.all_objects)
     assert linked['collectionLabel'] == '"Door collection"'
     assert linked['self.visible'] == 'root.doorVisible'
+    external_parent = bpy.data.objects.new('ExternalLinkedParent', None)
+    detached_instance = bpy.data.objects.new('DetachedLinkedInstance', None)
+    detached_instance.instance_type = 'COLLECTION'
+    detached_instance.instance_collection = linked
+    detached_instance.parent = external_parent
+    detached_instance.location = (1.0, 2.0, 3.0)
+    external_parent.location = (4.0, 5.0, 6.0)
+    bpy.context.scene.collection.objects.link(detached_instance)
     library_objects = [obj for obj in bpy.data.objects if obj.library]
     originals = {obj: properties(obj) for obj in library_objects}
     for name, value in [('ClosedInstance', True), ('OpenInstance', False), ('PlainInstance', None)]:
@@ -160,7 +168,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
         exporter = InspectingExporter(str(output / 'Scene.qml'), settings)
         assert exporter.export() == {'FINISHED'}
         assert {obj: properties(obj) for obj in library_objects} == originals
-        assert len(observations) == 15, observations
+        assert len(observations) == 20, observations
         for label, closed in [('ClosedInstance', True), ('OpenInstance', False)]:
             members = [(name, props) for name, props in observations
                        if props.get('newProperty') == label]
@@ -177,10 +185,12 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-properties-') as fol
                     assert 'booleans' not in props
                 assert 'cycles' not in props
         scene = (output / 'Scene.qml').read_text()
+        assert 'objectName: "DetachedLinkedInstance"' in scene, scene
+        assert 'position: Qt.vector3d(5, 9, -7)' in scene, scene
         assert 'property var sceneMode: "collection"' in scene
         assert 'visible: root.sceneEnabled' in scene
         types = re.findall(r'^\s*(DoorWithHandle\w*) \{', scene, re.MULTILINE)
-        assert len(types) == 3 and set(types) == {'DoorWithHandle'}, scene
+        assert len(types) == 4 and set(types) == {'DoorWithHandle'}, scene
         bodies = [(output / 'DoorWithHandle.qml').read_text()]
         assert 'closed: root.closed' not in bodies[0]
         assert 'localSetting: 7' in bodies[0]

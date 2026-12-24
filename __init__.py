@@ -215,6 +215,16 @@ def qt_local_trs(obj, convert_coords=True):
     return tuple(loc), angles, signed_scale
 
 
+def qt_world_trs(obj, convert_coords=True):
+    m = qt_world_matrix(obj, convert_coords)
+    loc, rot, scale = m.decompose()
+    angles = tuple(math.degrees(v) for v in rot.to_euler('ZXY'))
+    signed_scale = tuple(scale)
+    if m.to_3x3().determinant() < 0.0:
+        signed_scale = (-signed_scale[0], signed_scale[1], signed_scale[2])
+    return tuple(loc), angles, signed_scale
+
+
 #####
 # ══════════════════════════════════════════════════════════════════════════════
 #  OffsetTracker  (mirrors MeshInternal::MeshOffsetTracker)
@@ -1394,15 +1404,26 @@ class BalsamExporter:
 
         def I(n): return "    " * n
 
-        pos, rot, sc = qt_local_trs(obj, self.s.convert_coords)
+        detached_root = (
+            obj.parent is not None and render_objects is not None
+            and obj.parent not in render_objects)
+        pos, rot, sc = (
+            qt_world_trs(obj, self.s.convert_coords)
+            if detached_root
+            else qt_local_trs(obj, self.s.convert_coords))
         pos = tuple(map(sum, zip(pos, inverse(offset))))
-        parent_matrix = export_parent_matrix if export_parent_matrix is not None else Matrix.Identity(
-            4)
+        parent_matrix = (
+            Matrix.Identity(4) if detached_root
+            else (export_parent_matrix if export_parent_matrix is not None
+                  else Matrix.Identity(4)))
         local_matrix = (Matrix.Translation(Vector(pos))
                         @ Euler(tuple(math.radians(v) for v in rot), 'ZXY').to_matrix().to_4x4()
                         @ Matrix.Diagonal(Vector((*sc, 1.0))))
         exported_world = parent_matrix @ local_matrix
-        reference_parent = reference_parent_matrix if reference_parent_matrix is not None else parent_matrix
+        reference_parent = (
+            Matrix.Identity(4) if detached_root
+            else (reference_parent_matrix
+                  if reference_parent_matrix is not None else parent_matrix))
         reference_local = (Matrix.Translation(Vector(pos))
                            @ Euler(tuple(math.radians(v) for v in rot), 'ZXY').to_matrix().to_4x4()
                            @ Matrix.Diagonal(Vector((*[abs(v) for v in sc], 1.0))))
@@ -2101,7 +2122,12 @@ class BalsamExporter:
                     visit_collection(
                         child, prefix, instance_contents, preserve_roots)
             for obj in current.objects:
-                if obj.parent is not None or obj.hide_render:
+                detached_instance = (
+                    obj.instance_collection is not None
+                    and obj.parent is not None
+                    and obj.parent.name not in current.objects)
+                if (obj.hide_render
+                        or (obj.parent is not None and not detached_instance)):
                     continue
                 if obj.instance_collection is not None:
                     setting = collection_optimize_meshes(obj.instance_collection)
@@ -2577,7 +2603,13 @@ class BalsamExporter:
 
         # self elements in collection
         for obj_ in collection.objects:
-            renderable_ = obj_.parent is None and not obj_.hide_render
+            detached_parent = (
+                obj_.parent is not None
+                and render_objects is not None
+                and obj_.parent not in render_objects)
+            renderable_ = (
+                (obj_.parent is None or detached_parent)
+                and not obj_.hide_render)
             print(f'[{collection.name}] processing objects in COLLECTION w/ obj: {obj_.name}, type: {obj_.type}, parent: {
                   obj_.parent.name if obj_.parent else None}, hide_render: {obj_.hide_render} {", IGNORING..." if not renderable_ else ""}')
             if renderable_:

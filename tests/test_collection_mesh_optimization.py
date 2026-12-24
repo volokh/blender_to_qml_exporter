@@ -387,6 +387,9 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     traversable_instance.instance_type = 'COLLECTION'
     traversable_instance.instance_collection = instance_source
     traversable_instance.location.x = 3
+    external_instance_parent = bpy.data.objects.new(
+        'ExternalInstanceParent', None)
+    traversable_instance.parent = external_instance_parent
     optimized.objects.link(traversable_instance)
     bpy.context.view_layer.update()
 
