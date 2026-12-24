@@ -186,7 +186,10 @@ parent QML. No forwarding bindings are added automatically.
   The same boolean property can be set on a mesh object. `true` starts a join
   for that mesh and its optimizable children even when its collection is not
   optimized. `false` interrupts an optimization inherited from a parent
-  collection or mesh and preserves that object's complete subtree.
+  collection or mesh and preserves that object's complete subtree. An EMPTY
+  with `optimizeMeshes = true` acts as the root Node of a mesh optimization:
+  its eligible mesh descendants are joined into one Model using the EMPTY's
+  name and transform.
 - Custom properties on a collection-instance EMPTY override matching custom
   properties on every object in the instantiated collection during export,
   including parented objects, child collections, and nested collection instances.

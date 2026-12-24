@@ -128,6 +128,13 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     object_owned.objects.link(object_instance)
     bpy.context.scene.collection.children.link(object_owned)
 
+    empty_root = bpy.data.objects.new('EmptyOptimizer', None)
+    empty_root['optimizeMeshes'] = True
+    empty_child = mesh('EmptyOptimizerChild', 30, material)
+    empty_child.parent = empty_root
+    bpy.context.scene.collection.objects.link(empty_root)
+    bpy.context.scene.collection.objects.link(empty_child)
+
     controlled = mesh('ControlledParent', 8, material)
     control = bpy.data.objects.new('ControlledChild', None)
     control['qml_type'] = 'Qml.Rheostat'
@@ -151,6 +158,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     scene = (output / 'Scene.qml').read_text(encoding='utf-8')
     object_component = (
         output / 'ObjectOwnedOptimization.qml').read_text(encoding='utf-8')
+    scene_qml = (output / 'Scene.qml').read_text(encoding='utf-8')
 
     optimized_sources = [
         path for path in output.joinpath('meshes').glob(
@@ -195,6 +203,9 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'objectName: "ObjectOptimizeChild"' not in object_component
     assert 'objectName: "ObjectOptimizeBoundary"' in object_component
     assert 'objectName: "ObjectOptimizeInstance"' not in object_component
+    assert 'objectName: "EmptyOptimizer"' in scene_qml
+    assert 'objectName: "EmptyOptimizerChild"' not in scene_qml
+    assert 'EmptyOptimizer_OptimizedMesh.mesh' in scene_qml
 
     object_parent = mesh('CollectionObjectParent', 22, material)
     object_start = mesh('CollectionObjectStart', 24, material)

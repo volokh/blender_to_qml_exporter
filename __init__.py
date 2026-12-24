@@ -1934,7 +1934,7 @@ class BalsamExporter:
         return result
 
     def _object_optimization_plan(self, obj):
-        if obj.type not in MESH_EXPORT_OBJECT_TYPES:
+        if obj.type not in MESH_EXPORT_OBJECT_TYPES | {'EMPTY'}:
             return None
         source_objects = []
         boundaries = []
@@ -1988,13 +1988,27 @@ class BalsamExporter:
             properties = dict(self._object_custom_properties(current))
             properties.pop('optimizeMeshes', None)
             properties.pop('Node.layers', None)
-            if (get_rigid_body(current) is not None
+            if current.instance_collection is not None:
+                if collection_optimize_meshes(
+                        current.instance_collection) is False:
+                    boundaries.append(current)
+                    return True
+                visit_collection(
+                    current.instance_collection,
+                    current.matrix_world @ Matrix.Translation(
+                        -current.instance_collection.instance_offset))
+                return True
+            if (current.type not in MESH_EXPORT_OBJECT_TYPES | {'EMPTY'}
+                    or get_rigid_body(current) is not None
                     or cloth_modifier(current) is not None
                     or current.animation_data or properties):
-                if current is obj:
+                if current is obj and current.type != 'EMPTY':
                     return False
-                return False
-            source_objects.append((current, current.matrix_world.copy()))
+                boundaries.append(current)
+                return True
+            if current.type in MESH_EXPORT_OBJECT_TYPES:
+                source_objects.append(
+                    (current, current.matrix_world.copy()))
             for child in current.children:
                 if child.hide_render:
                     continue
@@ -2014,7 +2028,7 @@ class BalsamExporter:
                     if visit(child) is False:
                         return False
                 else:
-                    return False
+                    visit(child)
             return True
 
         if visit(obj) is False:
