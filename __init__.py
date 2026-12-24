@@ -1317,6 +1317,22 @@ class BalsamExporter:
                                   reference_parent_matrix):
         if obj.type != 'EMPTY' or obj.get('qml_type') != 'Qml.TriggerBody':
             return None
+        return self._trigger_body_mesh_lookup(
+            obj, d, instance_matrix, export_parent_matrix, render_objects,
+            reference_parent_matrix)
+
+    def _mesh_is_holdout_source(self, obj):
+        if getattr(obj, 'is_holdout', False):
+            return True
+        for trigger in obj.children:
+            if (trigger.get('qml_type') == 'Qml.TriggerBody'
+                    and getattr(trigger, 'is_holdout', False)):
+                return True
+        return False
+
+    def _trigger_body_mesh_lookup(self, obj, d, instance_matrix,
+                                  export_parent_matrix, render_objects,
+                                  reference_parent_matrix):
         if obj.parent and obj.parent.type in MESH_EXPORT_OBJECT_TYPES:
             return self._object_mesh_sources.get(obj.parent)
 
@@ -1423,8 +1439,12 @@ class BalsamExporter:
             panel_active = bool(
                 getattr(self.s, 'manual_lods', False) and active_lod_settings(obj))
             owner = obj if cloth or modified or obj.type != 'MESH' or panel_active else obj.data
+            holdout_rigid_body = bool(
+                get_rigid_body(obj) is not None
+                and getattr(obj, 'is_holdout', False))
+            holdout_source = self._mesh_is_holdout_source(obj)
             generated_limit = self._generated_lod_limit(
-                obj) if not cloth else None
+                obj) if not cloth and not holdout_source else None
             base_key = (obj.type, library_name_, export_data_name_)
             previous = self.mesh_name_owners.setdefault(base_key, owner)
             if previous != owner:
@@ -1437,7 +1457,9 @@ class BalsamExporter:
             if generated_limit is not None and generated_limit != self.s.generate_lod_count:
                 export_data_name_ += f'_genlod{generated_limit}'
 
-            manual_lods_ = self._manual_lods(obj) if not cloth else []
+            manual_lods_ = (
+                self._manual_lods(obj)
+                if not cloth and not holdout_source else [])
             if manual_lods_:
                 mesh_key_ = f"{
                     obj.type}/MLOD/{library_name_}/{export_data_name_}"

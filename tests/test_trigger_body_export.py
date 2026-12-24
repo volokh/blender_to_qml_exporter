@@ -52,6 +52,7 @@ def make_exporter(output):
         export_cameras=False,
         apply_modifiers=True,
         generate_lods=False,
+        generate_lod_count=4,
         manual_lods=False,
     )
     return addon.BalsamExporter(str(output / 'Scene.qml'), settings)
@@ -122,6 +123,33 @@ with tempfile.TemporaryDirectory(prefix='blender-trigger-body-') as folder:
         'source: "meshes/HoldoutCompartmentMesh.mesh"') == 2, qml
     clear_scene()
 
+    exporter_settings = SimpleNamespace(
+        report=lambda *_args: None,
+        convert_coords=True,
+        export_animations=False,
+        export_lights=False,
+        export_cameras=False,
+        apply_modifiers=True,
+        generate_lods=True,
+        generate_lod_count=4,
+        manual_lods=True,
+    )
+    holdout = make_mesh('HoldoutNoLOD')
+    holdout.is_holdout = True
+    bpy.context.view_layer.objects.active = holdout
+    holdout.select_set(True)
+    bpy.ops.rigidbody.object_add()
+    holdout.rigid_body.type = 'PASSIVE'
+    holdout['Node.layers'] = 2
+    bpy.context.view_layer.update()
+    no_lod_exporter = addon.BalsamExporter(
+        str(output / 'HoldoutNoLOD.qml'), exporter_settings)
+    qml = '\n'.join(no_lod_exporter._obj_qml(holdout, d=0))
+    assert 'HoldoutNoLODMesh_LODs.mesh' not in qml, qml
+    assert 'HoldoutNoLODMesh_MLODs.mesh' not in qml, qml
+    assert 'source: "meshes/HoldoutNoLODMesh.mesh"' in qml, qml
+    clear_scene()
+
     clear_scene()
     exporter = make_exporter(output)
     trigger = make_trigger('ParentTrigger')
@@ -138,6 +166,37 @@ with tempfile.TemporaryDirectory(prefix='blender-trigger-body-') as folder:
     assert 'onBodyEntered: console.log("enter")' in qml, qml
     assert 'onBodyExited: console.log("exit")' in qml, qml
 
+    clear_scene()
+    settings = SimpleNamespace(
+        report=lambda *_args: None,
+        convert_coords=True,
+        export_animations=False,
+        export_lights=False,
+        export_cameras=False,
+        apply_modifiers=True,
+        generate_lods=True,
+        generate_lod_count=4,
+        manual_lods=True,
+    )
+    holdout_trigger_exporter = addon.BalsamExporter(
+        str(output / 'HoldoutTrigger.qml'), settings)
+    holdout_source = make_mesh('HoldoutTriggerSource')
+    holdout_marker = make_trigger('HoldoutTriggerMarker', holdout_source)
+    holdout_marker.is_holdout = True
+    bpy.context.view_layer.update()
+    qml = '\n'.join(holdout_trigger_exporter._obj_qml(holdout_source, d=0))
+    assert 'Model {' in qml, qml
+    assert 'HoldoutTriggerSourceMesh_LODs.mesh' not in qml, qml
+    assert 'HoldoutTriggerSourceMesh_MLODs.mesh' not in qml, qml
+    assert qml.count(
+        'source: "meshes/HoldoutTriggerSourceMesh.mesh"') == 2, qml
+    clear_scene()
+
+    trigger = make_trigger('ParentTrigger')
+    child = make_mesh('ChildModel')
+    child.parent = trigger
+    exporter = make_exporter(output)
+
     layer_parent = bpy.data.objects.new('TriggerLayerParent', None)
     bpy.context.collection.objects.link(layer_parent)
     layer_parent['Node.layers'] = 8
@@ -153,7 +212,7 @@ with tempfile.TemporaryDirectory(prefix='blender-trigger-body-') as folder:
     assert qml.startswith('LM.CompartmentTrigger {'), qml
     assert 'compartmentName: "CR.\\"Inner\\""' in qml, qml
     assert 'shipData: shipData_' in qml, qml
-    assert 'source: "meshes/ChildModelMesh.mesh"' in qml, qml
+    assert 'source: "meshes/ChildModelMesh_001.mesh"' in qml, qml
     trigger['onBodyEntered'] = 'console.log("conflict")'
     try:
         exporter._obj_qml(trigger, d=0)

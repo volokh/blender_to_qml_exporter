@@ -345,7 +345,10 @@ Sphere, Capsule, Convex Hull, and Mesh. Mirror variants can generate separate
 transformed collision meshes. When Blender's **Holdout** object flag is enabled,
 the rigid body reuses the exported mesh only for its collision shape and no
 visual `Model` is emitted. Trigger and CompartmentTrigger children are hoisted
-directly into the rigid body and reuse that same mesh source.
+directly into the rigid body and reuse that same mesh source. Holdout collision
+meshes are exported without generated or manual embedded LODs. A TriggerBody
+or CompartmentTrigger marker with its own Holdout flag also prevents LODs from
+being generated for its source mesh.
 
 Check collision geometry in Qt: primitive dimensions are not fully translated,
 and nested/mirrored physics is not guaranteed to match Blender's simulation.
