@@ -2008,6 +2008,16 @@ class BalsamExporter:
                 return True
             return False
 
+        def current_can_join(current):
+            if current.hide_render or current.type not in MESH_EXPORT_OBJECT_TYPES:
+                return False
+            properties = dict(self._object_custom_properties(current))
+            properties.pop('optimizeMeshes', None)
+            properties.pop('Node.layers', None)
+            return not (get_rigid_body(current) is not None
+                        or cloth_modifier(current) is not None
+                        or current.animation_data or properties)
+
         def visit(current):
             if current.hide_render:
                 return
@@ -2015,9 +2025,6 @@ class BalsamExporter:
             if current is not obj and setting is False:
                 boundaries.append(current)
                 return
-            properties = dict(self._object_custom_properties(current))
-            properties.pop('optimizeMeshes', None)
-            properties.pop('Node.layers', None)
             if current.instance_collection is not None:
                 if collection_optimize_meshes(
                         current.instance_collection) is False:
@@ -2028,17 +2035,20 @@ class BalsamExporter:
                     current.matrix_world @ Matrix.Translation(
                         -current.instance_collection.instance_offset))
                 return True
-            if (current.type not in MESH_EXPORT_OBJECT_TYPES | {'EMPTY'}
-                    or get_rigid_body(current) is not None
-                    or cloth_modifier(current) is not None
-                    or current.animation_data or properties):
-                if current is obj and current.type != 'EMPTY':
+            if current.type != 'EMPTY' and not current_can_join(current):
+                if current is obj:
                     return False
                 boundaries.append(current)
                 return True
             if current.type in MESH_EXPORT_OBJECT_TYPES:
-                source_objects.append(
-                    (current, current.matrix_world.copy()))
+                protected_children = [
+                    child for child in current.children
+                    if not child.hide_render
+                    and (child.type not in MESH_EXPORT_OBJECT_TYPES
+                         and child.instance_collection is None)]
+                if protected_children:
+                    boundaries.append(current)
+                    return True
             for child in current.children:
                 if child.hide_render:
                     continue
@@ -2055,10 +2065,14 @@ class BalsamExporter:
                         child.instance_collection, instance_matrix)
                     continue
                 if child.type in MESH_EXPORT_OBJECT_TYPES:
-                    if visit(child) is False:
+                    result = visit(child)
+                    if result is False:
                         return False
                 else:
                     visit(child)
+            if current.type in MESH_EXPORT_OBJECT_TYPES:
+                source_objects.append(
+                    (current, current.matrix_world.copy()))
             return True
 
         if visit(obj) is False:
@@ -2101,29 +2115,19 @@ class BalsamExporter:
                 if object_optimize_meshes(obj) is False:
                     object_roots.append(obj)
                     continue
-                if self._optimization_branch_safe(obj):
-                    for source in self._mesh_branch_objects(obj):
-                        mesh_objects.append((source, prefix @ source.matrix_world))
-                    for descendant in obj.children_recursive:
-                        if object_optimize_meshes(descendant) is False:
-                            object_boundaries.append(descendant)
-                    for descendant in obj.children_recursive:
-                        if (descendant.hide_render
-                                or descendant.instance_collection is None):
-                            continue
-                        if descendant.instance_collection is not None:
-                            setting = collection_optimize_meshes(
-                                descendant.instance_collection)
-                            if setting is not False:
-                                instance_matrix = (
-                                    prefix @ descendant.matrix_world
-                                    @ Matrix.Translation(
-                                        -descendant.instance_collection.instance_offset))
-                                visit_collection(
-                                    descendant.instance_collection,
-                                    instance_matrix, True)
-                else:
+                plan = self._object_optimization_plan(obj)
+                if plan is None:
                     object_roots.append(obj)
+                    continue
+                planned_sources, planned_boundaries = plan
+                mesh_objects.extend(
+                    (source, prefix @ world)
+                    for source, world in planned_sources)
+                for boundary in planned_boundaries:
+                    if isinstance(boundary, bpy.types.Collection):
+                        collection_boundaries.append(boundary)
+                    else:
+                        object_boundaries.append(boundary)
 
         visit_collection(collection)
         return (mesh_objects, object_roots, object_boundaries,

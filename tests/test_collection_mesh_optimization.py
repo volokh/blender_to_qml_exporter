@@ -62,6 +62,17 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     second.data.polygons[0].material_index = 0
     optimized.objects.link(first)
     optimized.objects.link(second)
+    protected_parent = mesh('ProtectedParent', 36, material)
+    protected_middle = mesh('ProtectedMiddle', 38, material)
+    protected_stop = mesh('ProtectedStop', 40, material)
+    protected_middle.parent = protected_parent
+    protected_stop.parent = protected_middle
+    marker = bpy.data.objects.new('ProtectedAnimation', None)
+    marker['qml_type'] = 'Qml.PropertyAnimation'
+    marker['property'] = 'eulerRotation'
+    marker.parent = protected_stop
+    for item in (protected_parent, protected_middle, protected_stop, marker):
+        optimized.objects.link(item)
     false_root = mesh('CollectionObjectBoundary', 1, material)
     false_root['optimizeMeshes'] = False
     false_child = mesh('CollectionObjectBoundaryChild', 1.5, material)
@@ -170,6 +181,10 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'objectName: "JoinedA"' not in component
     assert 'objectName: "JoinedB"' not in component
     assert 'objectName: "JoinedC"' not in component
+    assert 'objectName: "ProtectedParent"' not in component
+    assert 'objectName: "ProtectedMiddle"' not in component
+    assert 'objectName: "ProtectedStop"' in component
+    assert 'LM.PropertyAnimation {' in component
     assert 'objectName: "JoinedCurve"' not in component
     assert 'objectName: "ControlledParent"' in component
     assert 'LM.RheostatButton {' in component
