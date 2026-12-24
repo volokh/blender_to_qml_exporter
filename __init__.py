@@ -2097,22 +2097,18 @@ class BalsamExporter:
 
         def evaluated_copy(item, name):
             source, world_matrix = item
-            if source.type == 'MESH' and not self.s.apply_modifiers:
-                mesh = source.data.copy()
-            else:
-                depsgraph = bpy.context.evaluated_depsgraph_get()
-                evaluated = source.evaluated_get(depsgraph)
-                evaluated_mesh = evaluated.to_mesh()
-                mesh = evaluated_mesh.copy()
-                evaluated.to_mesh_clear()
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            evaluated = source.evaluated_get(depsgraph)
+            evaluated_mesh = evaluated.to_mesh()
+            mesh = evaluated_mesh.copy()
+            evaluated.to_mesh_clear()
+            mesh.name = f'{source.data.name}_Optimized'
             created_meshes.append(mesh)
-            copy = source.copy()
-            copy.name = name
-            copy.data = mesh
-            copy.parent = None
+            copy = bpy.data.objects.new(name, mesh)
             copy.matrix_world = world_matrix.copy()
-            for modifier in list(copy.modifiers):
-                copy.modifiers.remove(modifier)
+            for slot in source.material_slots:
+                if slot.material is not None:
+                    copy.data.materials.append(slot.material)
             bpy.context.scene.collection.objects.link(copy)
             created_names.append(copy.name)
             return copy
@@ -2133,9 +2129,11 @@ class BalsamExporter:
         try:
             joined = join_sources(
                 source_objects, f'{collection.name}_Optimized')
+            joined.name = collection.name
             joined.data.name = f'{collection.name}_OptimizedMesh'
             for key in list(joined.keys()):
                 del joined[key]
+            joined['self.objectName'] = json.dumps(collection.name)
 
             if getattr(self.s, 'manual_lods', False):
                 manual_by_level = {}

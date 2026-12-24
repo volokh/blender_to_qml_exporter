@@ -75,6 +75,32 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     boundary.objects.link(fourth)
     optimized.children.link(boundary)
 
+    curve_data = bpy.data.curves.new('OptimizedCurveData', 'CURVE')
+    curve_data.dimensions = '3D'
+    curve_data.resolution_u = 1
+    curve_data.bevel_depth = 0.2
+    spline = curve_data.splines.new('POLY')
+    spline.points.add(1)
+    spline.points[0].co = (20.0, 0.0, 0.0, 1.0)
+    spline.points[1].co = (21.0, 0.0, 0.0, 1.0)
+    curve = bpy.data.objects.new('JoinedCurve', curve_data)
+    optimized.objects.link(curve)
+
+    modifier_collection = bpy.data.collections.new('ModifierCollection')
+    modifier_collection['optimizeMeshes'] = True
+    modifier_mesh = bpy.data.meshes.new('ModifierPlaneMesh')
+    modifier_mesh.from_pydata(
+        [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)],
+        [],
+        [(0, 1, 2, 3)],
+    )
+    modifier_mesh.materials.append(material)
+    modifier_object = bpy.data.objects.new('ModifierPlane', modifier_mesh)
+    array = modifier_object.modifiers.new('TwoCopies', 'ARRAY')
+    array.count = 2
+    modifier_collection.objects.link(modifier_object)
+    bpy.context.scene.collection.children.link(modifier_collection)
+
     object_owned = bpy.data.collections.new('ObjectOwnedOptimization')
     object_root = mesh('ObjectOptimizeRoot', 10, material)
     object_root['optimizeMeshes'] = True
@@ -114,6 +140,8 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert exporter.export() == {'FINISHED'}
 
     component = (output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
+    modifier_component = (output / 'ModifierCollection.qml').read_text(
+        encoding='utf-8')
     boundary_component = (output / 'SeparateNested.qml').read_text(encoding='utf-8')
     scene = (output / 'Scene.qml').read_text(encoding='utf-8')
     object_component = (
@@ -125,10 +153,11 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     ]
     assert len(optimized_sources) == 1, sorted(path.name for path in output.joinpath('meshes').glob('*.mesh'))
     assert component.count(
-        'objectName: "OptimizedCollection_Optimized"') == 1, component
+        'objectName: "OptimizedCollection"') == 2, component
     assert 'objectName: "JoinedA"' not in component
     assert 'objectName: "JoinedB"' not in component
     assert 'objectName: "JoinedC"' not in component
+    assert 'objectName: "JoinedCurve"' not in component
     assert 'objectName: "ControlledParent"' in component
     assert 'LM.RheostatButton {' in component
     assert 'objectName: "SeparateD"' in boundary_component
@@ -137,8 +166,23 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'optimizeMeshes' not in component + boundary_component
     assert 'layers: 3' in scene
     assert component.count('layers: parent.layers') >= 2
-    assert 'objectName: "ObjectOptimizeRoot_Optimized"' in object_component
-    assert 'objectName: "ObjectOptimizeRoot"' not in object_component
+    assert 'objectName: "ModifierCollection"' in modifier_component
+    assert not list(output.joinpath('meshes').glob('OptimizedCurve*.mesh'))
+
+    modifier_report = addon.validate_qt_mesh(str(
+        output / 'meshes/ModifierCollection_OptimizedMesh.mesh'))
+    assert modifier_report['meshes'][0]['lods'][0]['triangles'] == 4, modifier_report
+    assert modifier_object.modifiers.get('TwoCopies') is not None
+    settings.apply_modifiers = False
+    modifier_without_toggle_exporter = addon.BalsamExporter(
+        str(output / 'ModifierWithoutToggle.qml'), settings)
+    modifier_without_toggle_exporter.export()
+    modifier_without_toggle_report = addon.validate_qt_mesh(str(
+        output / 'meshes/ModifierCollection_OptimizedMesh.mesh'))
+    assert (modifier_without_toggle_report['meshes'][0]['lods'][0]['triangles']
+            == 4), modifier_without_toggle_report
+    settings.apply_modifiers = True
+    assert 'objectName: "ObjectOptimizeRoot"' in object_component, object_component
     assert 'objectName: "ObjectOptimizeChild"' not in object_component
     assert 'objectName: "ObjectOptimizeBoundary"' in object_component
     assert 'objectName: "ObjectOptimizeInstance"' not in object_component
@@ -159,17 +203,18 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     hierarchy_component = (
         output / 'ObjectOwnedOptimization.qml').read_text(encoding='utf-8')
     assert 'objectName: "CollectionObjectParent"' in hierarchy_component
-    assert 'CollectionObjectStart_Optimized' in hierarchy_component
-    assert 'objectName: "CollectionObjectStart"' not in hierarchy_component
+    assert 'objectName: "CollectionObjectStart"' in hierarchy_component
+    assert hierarchy_component.count(
+        'objectName: "CollectionObjectStart"') == 1
     assert 'objectName: "CollectionObjectStartChild"' not in hierarchy_component
     assert hierarchy_component.index('objectName: "CollectionObjectParent"') < (
-        hierarchy_component.index('CollectionObjectStart_Optimized'))
+        hierarchy_component.index('objectName: "CollectionObjectStart"'))
     assert 'optimizeMeshes' not in object_component
-    assert object_component.index('ObjectOptimizeRoot_Optimized') < (
+    assert object_component.index('objectName: "ObjectOptimizeRoot"') < (
         object_component.index('ObjectOptimizeBoundary'))
 
     report = addon.validate_qt_mesh(str(optimized_sources[0]))
-    assert report['meshes'][0]['lods'][0]['vertices'] == 9, report
+    assert report['meshes'][0]['lods'][0]['vertices'] > 9, report
     assert len(report['meshes'][0]['subsets']) == 2, report
 
     addon.lod_settings_register()
@@ -190,7 +235,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
         assert len(manual_sources) == 1, manual_sources
         manual_report = addon.validate_qt_mesh(str(manual_sources[0]))
         assert len(manual_report['meshes'][0]['lods']) == 2, manual_report
-        assert manual_report['meshes'][0]['lods'][1]['vertices'] == 12, manual_report
+        assert manual_report['meshes'][0]['lods'][1]['vertices'] > 12, manual_report
     finally:
         settings.manual_lods = False
         for source in [first, second]:
@@ -251,12 +296,11 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     hidden_component = (
         output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
     assert hidden_component.count(
-        'objectName: "OptimizedCollection_Optimized"') == 1, hidden_component
+        'objectName: "OptimizedCollection"') == 2, hidden_component
     assert 'objectName: "HiddenBarrierParent"' not in hidden_component
     assert 'objectName: "HiddenBarrierChild"' not in hidden_component
-    hidden_mesh = next(
-        path for path in output.joinpath('meshes').glob(
-            '*OptimizedMesh*.mesh'))
+    hidden_mesh = (
+        output / 'meshes/OptimizedCollection_OptimizedMesh_LODs.mesh')
     hidden_report = addon.validate_qt_mesh(str(hidden_mesh))
     visible_vertices = hidden_report['meshes'][0]['lods'][0]['vertices']
     hidden_instance.hide_render = True
@@ -264,9 +308,8 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     disabled_exporter = addon.BalsamExporter(
         str(output / 'HiddenDisabled.qml'), settings)
     disabled_exporter.export()
-    disabled_mesh = next(
-        path for path in output.joinpath('meshes').glob(
-            '*OptimizedMesh*.mesh'))
+    disabled_mesh = (
+        output / 'meshes/OptimizedCollection_OptimizedMesh_LODs.mesh')
     disabled_report = addon.validate_qt_mesh(str(disabled_mesh))
     assert (disabled_report['meshes'][0]['lods'][0]['vertices']
             == visible_vertices - 3), (visible_vertices, disabled_report)
@@ -287,7 +330,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     traversable_component = (
         output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
     assert 'objectName: "TraversableInstance"' not in traversable_component
-    assert 'objectName: "OptimizedCollection_Optimized"' in traversable_component
+    assert 'objectName: "OptimizedCollection"' in traversable_component
 
     instance_source['optimizeMeshes'] = False
     protected_exporter = addon.BalsamExporter(

@@ -177,7 +177,10 @@ parent QML. No forwarding bindings are added automatically.
   separate to preserve their hierarchy. Collection instances are traversed and
   joined too unless their source collection explicitly sets
   `optimizeMeshes = false`. Generated and manual LODs are written on the
-  combined mesh using the normal LOD settings.
+  combined mesh using the normal LOD settings. Curve, Surface, and Font objects
+  are evaluated to Mesh geometry before joining, and modifiers are always
+  applied to the temporary optimized geometry even when **Apply Modifiers** is
+  disabled for ordinary exports.
   The same boolean property can be set on a mesh object. `true` starts a join
   for that mesh and its optimizable children even when its collection is not
   optimized. `false` interrupts an optimization inherited from a parent
