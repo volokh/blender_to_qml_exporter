@@ -82,6 +82,47 @@ with tempfile.TemporaryDirectory(prefix='blender-trigger-body-') as folder:
     assert 'TriggerBody {\n        layers: parent.layers' in qml, qml
 
     clear_scene()
+    for body_type in ('PASSIVE', 'ACTIVE'):
+        exporter = make_exporter(output)
+        holdout = make_mesh(f'Holdout_{body_type}')
+        holdout.is_holdout = True
+        bpy.context.view_layer.objects.active = holdout
+        holdout.select_set(True)
+        bpy.ops.rigidbody.object_add()
+        holdout.rigid_body.type = body_type
+        holdout_trigger = make_trigger(f'HoldoutTrigger_{body_type}', holdout)
+        holdout_trigger['onBodyEntered'] = 'console.log("holdout")'
+        bpy.context.view_layer.update()
+
+        qml = '\n'.join(exporter._obj_qml(holdout, d=0))
+        body_name = 'StaticRigidBody' if body_type == 'PASSIVE' else 'DynamicRigidBody'
+        assert qml.startswith(f'{body_name} {{'), qml
+        assert 'Model {' not in qml, qml
+        assert '\n    TriggerBody {' in qml, qml
+        assert qml.count(
+            f'source: "meshes/Holdout_{body_type}Mesh.mesh"') == 2, qml
+        assert 'LM.ConvexMeshShape {' in qml, qml
+        assert 'onBodyEntered: console.log("holdout")' in qml, qml
+        clear_scene()
+
+    exporter = make_exporter(output)
+    holdout = make_mesh('HoldoutCompartment')
+    holdout.is_holdout = True
+    bpy.context.view_layer.objects.active = holdout
+    holdout.select_set(True)
+    bpy.ops.rigidbody.object_add()
+    holdout.rigid_body.type = 'PASSIVE'
+    compartment = make_trigger('HoldoutCompartmentTrigger', holdout)
+    compartment['compartmentName'] = 'CR'
+    bpy.context.view_layer.update()
+    qml = '\n'.join(exporter._obj_qml(holdout, d=0))
+    assert 'Model {' not in qml, qml
+    assert '\n    LM.CompartmentTrigger {' in qml, qml
+    assert qml.count(
+        'source: "meshes/HoldoutCompartmentMesh.mesh"') == 2, qml
+    clear_scene()
+
+    clear_scene()
     exporter = make_exporter(output)
     trigger = make_trigger('ParentTrigger')
     child = make_mesh('ChildModel')

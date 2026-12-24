@@ -1598,17 +1598,22 @@ class BalsamExporter:
 
             model_lines_ = self._apply_object_custom_properties(obj, model_lines_)
 
-            # children recursive
+            holdout_rigid_body = bool(
+                rigid_body_ is not None and getattr(obj, 'is_holdout', False))
+            child_lines_ = []
             for child in obj.children:
-                model_lines_.extend(
+                child_lines_.extend(
                     ln for ln in "\n".join(
                         self._obj_qml(
                             child,
-                            model_indent + 1,
+                            d + 1 if holdout_rigid_body else model_indent + 1,
                             instance_matrix=instance_matrix,
                             export_parent_matrix=exported_world,
                             render_objects=render_objects,
                             reference_parent_matrix=reference_world)).split("\n"))
+
+            if not holdout_rigid_body:
+                model_lines_.extend(child_lines_)
 
             # closing Model
             model_lines_.append(f"{I(model_indent)}}}")
@@ -1687,7 +1692,10 @@ class BalsamExporter:
                 node_layers = self._node_layers(obj)
                 if node_layers is not None:
                     lines.insert(1, f'{I(d + 1)}layers: {node_layers}')
-                lines.extend(model_lines_)
+                if holdout_rigid_body:
+                    lines.extend(child_lines_)
+                else:
+                    lines.extend(model_lines_)
 
                 # if not is_identity_scale(sc):
                 #    lines.append(f"{I(d+2)}scale: Qt.vector3d{sc}")

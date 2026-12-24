@@ -342,7 +342,10 @@ Blender passive rigid bodies become `StaticRigidBody`; active bodies become
 `DynamicRigidBody`. The body wraps the visual model and its descendants. Active
 body mass and kinematic state are exported. Current shape mappings include Box,
 Sphere, Capsule, Convex Hull, and Mesh. Mirror variants can generate separate
-transformed collision meshes.
+transformed collision meshes. When Blender's **Holdout** object flag is enabled,
+the rigid body reuses the exported mesh only for its collision shape and no
+visual `Model` is emitted. Trigger and CompartmentTrigger children are hoisted
+directly into the rigid body and reuse that same mesh source.
 
 Check collision geometry in Qt: primitive dimensions are not fully translated,
 and nested/mirrored physics is not guaranteed to match Blender's simulation.
