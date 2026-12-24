@@ -2000,11 +2000,15 @@ class BalsamExporter:
                 if setting is False:
                     boundaries.append(member)
                     return True
-                source_objects.append(
-                    (member, prefix @ member.matrix_world))
-                for child in member.children:
-                    if not child.hide_render:
-                        visit_instance_member(child, prefix)
+                planned = self._object_optimization_plan(member)
+                if planned is None:
+                    boundaries.append(member)
+                    return True
+                member_sources, member_boundaries = planned
+                source_objects.extend(
+                    (source, prefix @ world)
+                    for source, world in member_sources)
+                boundaries.extend(member_boundaries)
                 return True
             return False
 
@@ -2292,7 +2296,7 @@ class BalsamExporter:
                         boundary, d=tabs + 1, offset=offset,
                         instance_matrix=instance_matrix,
                         export_parent_matrix=export_parent_matrix,
-                        render_objects=render_objects,
+                        render_objects=None,
                         reference_parent_matrix=reference_parent_matrix
                     )).splitlines())
                 joined_lines.append(closing)

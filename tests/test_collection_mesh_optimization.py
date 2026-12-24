@@ -354,7 +354,16 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
 
     instance_source = bpy.data.collections.new('OptimizableInstanceSource')
     instanced_mesh = mesh('InstancedSourceMesh', 20, material)
+    instanced_parent = mesh('InstancedProtectedParent', 22, material)
+    instanced_parent.parent = instanced_mesh
+    instanced_animation = bpy.data.objects.new(
+        'InstancedProtectedAnimation', None)
+    instanced_animation['qml_type'] = 'Qml.PropertyAnimation'
+    instanced_animation['property'] = 'eulerRotation'
+    instanced_animation.parent = instanced_parent
     instance_source.objects.link(instanced_mesh)
+    instance_source.objects.link(instanced_parent)
+    instance_source.objects.link(instanced_animation)
     traversable_instance = bpy.data.objects.new('TraversableInstance', None)
     traversable_instance.instance_type = 'COLLECTION'
     traversable_instance.instance_collection = instance_source
@@ -369,6 +378,9 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
         output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
     assert 'objectName: "TraversableInstance"' not in traversable_component
     assert 'objectName: "OptimizedCollection"' in traversable_component
+    assert 'objectName: "InstancedSourceMesh"' not in traversable_component
+    assert 'objectName: "InstancedProtectedParent"' in traversable_component
+    assert 'LM.PropertyAnimation {' in traversable_component
 
     instance_source['optimizeMeshes'] = False
     protected_exporter = addon.BalsamExporter(
