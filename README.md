@@ -180,7 +180,9 @@ parent QML. No forwarding bindings are added automatically.
   combined mesh using the normal LOD settings. Curve, Surface, and Font objects
   are evaluated to Mesh geometry before joining, and modifiers are always
   applied to the temporary optimized geometry even when **Apply Modifiers** is
-  disabled for ordinary exports.
+  disabled for ordinary exports. Material subsets are remapped globally before
+  joining: the same material always uses one subset index, unused slots are
+  removed, and subset order follows first use across the optimized sources.
   The same boolean property can be set on a mesh object. `true` starts a join
   for that mesh and its optimizable children even when its collection is not
   optimized. `false` interrupts an optimization inherited from a parent

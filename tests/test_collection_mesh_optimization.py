@@ -55,6 +55,10 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
 
     first = mesh('JoinedA', 0, material)
     second = mesh('JoinedB', 2, second_material)
+    second.data.materials.clear()
+    second.data.materials.append(second_material)
+    second.data.materials.append(material)
+    second.data.polygons[0].material_index = 1
     optimized.objects.link(first)
     optimized.objects.link(second)
     false_root = mesh('CollectionObjectBoundary', 1, material)
@@ -216,6 +220,9 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     report = addon.validate_qt_mesh(str(optimized_sources[0]))
     assert report['meshes'][0]['lods'][0]['vertices'] > 9, report
     assert len(report['meshes'][0]['subsets']) == 2, report
+    assert [subset['name'] for subset in report['meshes'][0]['subsets']] == [
+        'subset_0', 'subset_1'], report
+    assert report['meshes'][0]['subsets'][0]['levels'][0]['vertices'] >= 6, report
 
     addon.lod_settings_register()
     try:

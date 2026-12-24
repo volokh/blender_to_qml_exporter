@@ -2095,27 +2095,79 @@ class BalsamExporter:
         created_meshes = []
         joined_objects = []
 
-        def evaluated_copy(item, name):
-            source, world_matrix = item
+        global_materials = []
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        for source, _world_matrix in source_objects:
+            evaluated = source.evaluated_get(depsgraph)
+            evaluated_mesh = evaluated.to_mesh()
+            slots = [slot.material for slot in evaluated.material_slots] or [None]
+            used_indices = sorted({polygon.material_index
+                                   for polygon in evaluated_mesh.polygons})
+            evaluated.to_mesh_clear()
+            for index in used_indices:
+                material = slots[index] if 0 <= index < len(slots) else None
+                if material not in global_materials:
+                    global_materials.append(material)
+        global_material_indices = {
+            material: index for index, material in enumerate(global_materials)
+        }
+
+        def normalize_uv_layers(mesh):
+            layers = list(mesh.uv_layers)
+            if not layers:
+                return
+            active = mesh.uv_layers.active
+            ordered = ([active] if active is not None else []) + [
+                layer for layer in layers if layer != active]
+            for index, layer in enumerate(ordered):
+                layer.name = f'__qt_uv_{index}'
+            for index, layer in enumerate(ordered[:2]):
+                layer.name = 'UVMap' if index == 0 else 'UVMap.001'
+            mesh.uv_layers.active_index = (
+                ordered.index(active) if active is not None else 0)
+
+        def evaluated_copy(item, name, base_source=None):
+            source, world_matrix = item[:2]
             depsgraph = bpy.context.evaluated_depsgraph_get()
             evaluated = source.evaluated_get(depsgraph)
             evaluated_mesh = evaluated.to_mesh()
             mesh = evaluated_mesh.copy()
             evaluated.to_mesh_clear()
             mesh.name = f'{source.data.name}_Optimized'
+            source_slots = [
+                slot.material for slot in source.material_slots] or [None]
+            fallback_slots = (
+                [slot.material for slot in base_source.material_slots] or [None]
+                if base_source is not None else source_slots)
+            slot_remap = []
+            for index, material in enumerate(source_slots):
+                if material in global_material_indices:
+                    slot_remap.append(global_material_indices[material])
+                else:
+                    fallback = fallback_slots[
+                        min(index, len(fallback_slots) - 1)]
+                    slot_remap.append(global_material_indices.get(fallback, 0))
+            polygon_materials = [
+                polygon.material_index for polygon in mesh.polygons]
+            mesh.materials.clear()
+            for material in global_materials:
+                mesh.materials.append(material)
+            for polygon, old_index in zip(mesh.polygons, polygon_materials):
+                if 0 <= old_index < len(slot_remap):
+                    polygon.material_index = slot_remap[old_index]
+            normalize_uv_layers(mesh)
             created_meshes.append(mesh)
             copy = bpy.data.objects.new(name, mesh)
             copy.matrix_world = world_matrix.copy()
-            for slot in source.material_slots:
-                if slot.material is not None:
-                    copy.data.materials.append(slot.material)
             bpy.context.scene.collection.objects.link(copy)
             created_names.append(copy.name)
             return copy
 
         def join_sources(sources, name):
-            copies = [evaluated_copy(item, f'__qt_optimize_{item[0].name}')
-                      for item in sources]
+            copies = [evaluated_copy(
+                item, f'__qt_optimize_{item[0].name}',
+                item[2] if len(item) > 2 else None)
+                for item in sources]
             bpy.ops.object.select_all(action='DESELECT')
             for copy in copies:
                 copy.select_set(True)
@@ -2151,7 +2203,7 @@ class BalsamExporter:
                         selected = {source: manual
                                     for source, manual in level_sources}
                         lod_objects = [
-                            (selected.get(source, source), source_matrix)
+                            (selected.get(source, source), source_matrix, source)
                             for source, source_matrix in source_objects]
                         lod_joined = join_sources(
                             lod_objects, f'{collection.name}_Optimized_LOD{level}')
