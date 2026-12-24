@@ -168,6 +168,20 @@ parent QML. No forwarding bindings are added automatically.
   with their inferred QML type, while `self.*` properties directly assign an
   existing member. This applies to reusable collection components, scene
   collection roots, and nested collection components.
+- Set a boolean collection custom property named `optimizeMeshes` to join
+  temporary copies of mesh-only branches into one QML `Model` and one `.mesh`
+  source. Original Blender objects are not modified. The option is owned by the
+  exporter and is not declared in QML. A nested collection with
+  `optimizeMeshes = false` stops optimization for that branch; branches
+  containing controls, rigid bodies, cloth, lights, sounds, or animations remain
+  separate to preserve their hierarchy. Collection instances are traversed and
+  joined too unless their source collection explicitly sets
+  `optimizeMeshes = false`. Generated and manual LODs are written on the
+  combined mesh using the normal LOD settings.
+  The same boolean property can be set on a mesh object. `true` starts a join
+  for that mesh and its optimizable children even when its collection is not
+  optimized. `false` interrupts an optimization inherited from a parent
+  collection or mesh and preserves that object's complete subtree.
 - Custom properties on a collection-instance EMPTY override matching custom
   properties on every object in the instantiated collection during export,
   including parented objects, child collections, and nested collection instances.
@@ -388,7 +402,10 @@ are omitted.
 
 Choose **File → Import → Qt Quick 3D Mesh (.mesh)**. Coordinate conversion
 (Y-up → Z-up), normals, UVs, and vertex colors are enabled by default and can be
-switched off independently.
+switched off independently. Each subset receives a node-based Principled
+material with a deterministic preview Base Color. Native `.mesh` files do not
+store source material definitions, so original Blender/QML textures and colors
+cannot be recovered from the mesh file alone.
 
 ```python
 bpy.ops.import_scene.qt_quick3d_mesh(

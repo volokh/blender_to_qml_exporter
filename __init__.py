@@ -649,6 +649,16 @@ def custom_properties(obj):
     }
 
 
+def collection_optimize_meshes(collection):
+    value = custom_properties(collection).get('optimizeMeshes')
+    return value if isinstance(value, bool) else None
+
+
+def object_optimize_meshes(obj):
+    value = custom_properties(obj).get('optimizeMeshes')
+    return value if isinstance(value, bool) else None
+
+
 def set_custom_property(obj, key, value):
     # Blender rejects dictionary assignment into some existing property groups.
     if key in obj and (isinstance(obj[key], IDPropertyGroup) or isinstance(value, dict)):
@@ -717,6 +727,7 @@ class BalsamExporter:
         self._written_collection_instance_components = set()
         self._active_collection_layers = False
         self._layered_collections = set()
+        self._optimizing_object_roots = set()
         self.node_ids = {}   # blender_name → qml id
         self.uses_shipmate_material = False
         self.uses_physics = False
@@ -1179,8 +1190,9 @@ class BalsamExporter:
     def _apply_custom_properties(self, owner_name, properties, lines,
                                  shipmate_properties=None,
                                  is_collection_instance=False,
-                                 overrides=None):
+                                 overrides=None, owned_properties=None):
         shipmate_properties = shipmate_properties or set()
+        owned_properties = owned_properties or set()
         overrides = dict(overrides or {})
         for key, value in properties.items():
             if key.startswith('self.') and key[5:] in properties:
@@ -1190,7 +1202,7 @@ class BalsamExporter:
             if key == 'Node.layers':
                 continue
             explicit = key.startswith('self.')
-            if key in shipmate_properties:
+            if key in shipmate_properties or key in owned_properties:
                 continue
             if is_collection_instance and not explicit:
                 continue
@@ -1273,7 +1285,8 @@ class BalsamExporter:
                     overrides['layers'] = (node_layers, True)
         return self._apply_custom_properties(
             obj.name, properties, lines, shipmate_properties,
-            is_collection_instance, overrides)
+            is_collection_instance, overrides,
+            owned_properties={'optimizeMeshes'})
 
     def _apply_collection_custom_properties(self, collection, lines,
                                             inherit_layers=False):
@@ -1284,7 +1297,8 @@ class BalsamExporter:
         elif 'Node.layers' in properties:
             overrides['layers'] = (properties['Node.layers'], True)
         return self._apply_custom_properties(
-            collection.name, properties, lines, overrides=overrides)
+            collection.name, properties, lines, overrides=overrides,
+            owned_properties={'optimizeMeshes'})
 
     @contextmanager
     def _collection_layer_scope(self, collection, inherited=False):
@@ -1326,6 +1340,17 @@ class BalsamExporter:
         # before writing meshes, materials, custom components or physics bodies.
         if obj.hide_render or (render_objects is not None and obj not in render_objects):
             return []
+        if (object_optimize_meshes(obj) is True
+                and obj not in self._optimizing_object_roots):
+            self._optimizing_object_roots.add(obj)
+            try:
+                optimized = self._optimized_object_blocks(
+                    obj, d, offset, instance_matrix, export_parent_matrix,
+                    render_objects, reference_parent_matrix)
+            finally:
+                self._optimizing_object_roots.remove(obj)
+            if optimized is not None:
+                return optimized
         hide_render_ = obj.hide_render
 
         cols_ = []
@@ -1872,6 +1897,406 @@ class BalsamExporter:
 
         return wrap_never_mirror(blocks, d, obj.name, frames, self.with_object_name)
 
+    def _optimization_branch_safe(self, obj):
+        if obj.hide_render or obj.type not in MESH_EXPORT_OBJECT_TYPES:
+            return False
+        if get_rigid_body(obj) is not None or cloth_modifier(obj) is not None:
+            return False
+        if obj.animation_data:
+            return False
+        properties = dict(self._object_custom_properties(obj))
+        properties.pop('optimizeMeshes', None)
+        properties.pop('Node.layers', None)
+        if properties:
+            return False
+        for child in obj.children:
+            if child.hide_render:
+                continue
+            if object_optimize_meshes(child) is False:
+                continue
+            if child.instance_collection is not None:
+                if collection_optimize_meshes(child.instance_collection) is False:
+                    return False
+                continue
+            if not self._optimization_branch_safe(child):
+                return False
+        return True
+
+    def _mesh_branch_objects(self, obj):
+        result = [obj]
+        for child in obj.children:
+            if child.hide_render:
+                continue
+            if object_optimize_meshes(child) is False:
+                continue
+            if child.type in MESH_EXPORT_OBJECT_TYPES:
+                result.extend(self._mesh_branch_objects(child))
+        return result
+
+    def _object_optimization_plan(self, obj):
+        if obj.type not in MESH_EXPORT_OBJECT_TYPES:
+            return None
+        source_objects = []
+        boundaries = []
+        root_world = obj.matrix_world.copy()
+
+        def visit_collection(collection, prefix):
+            for child in collection.children:
+                if child.hide_render:
+                    continue
+                if collection_optimize_meshes(child) is False:
+                    boundaries.append(child)
+                    continue
+                visit_collection(child, prefix)
+            for member in collection.objects:
+                if member.hide_render or member.parent is not None:
+                    continue
+                visit_instance_member(member, prefix)
+
+        def visit_instance_member(member, prefix):
+            if member.instance_collection is not None:
+                if collection_optimize_meshes(
+                        member.instance_collection) is False:
+                    boundaries.append(member)
+                    return True
+                member_matrix = (
+                    prefix @ member.matrix_world
+                    @ Matrix.Translation(
+                        -member.instance_collection.instance_offset))
+                visit_collection(member.instance_collection, member_matrix)
+                return True
+            if member.type in MESH_EXPORT_OBJECT_TYPES:
+                setting = object_optimize_meshes(member)
+                if setting is False:
+                    boundaries.append(member)
+                    return True
+                source_objects.append(
+                    (member, prefix @ member.matrix_world))
+                for child in member.children:
+                    if not child.hide_render:
+                        visit_instance_member(child, prefix)
+                return True
+            return False
+
+        def visit(current):
+            if current.hide_render:
+                return
+            setting = object_optimize_meshes(current)
+            if current is not obj and setting is False:
+                boundaries.append(current)
+                return
+            properties = dict(self._object_custom_properties(current))
+            properties.pop('optimizeMeshes', None)
+            properties.pop('Node.layers', None)
+            if (get_rigid_body(current) is not None
+                    or cloth_modifier(current) is not None
+                    or current.animation_data or properties):
+                if current is obj:
+                    return False
+                return False
+            source_objects.append((current, current.matrix_world.copy()))
+            for child in current.children:
+                if child.hide_render:
+                    continue
+                if child.instance_collection is not None:
+                    if collection_optimize_meshes(
+                            child.instance_collection) is False:
+                        boundaries.append(child)
+                        continue
+                    instance_matrix = (
+                        child.matrix_world
+                        @ Matrix.Translation(
+                            -child.instance_collection.instance_offset))
+                    visit_collection(
+                        child.instance_collection, instance_matrix)
+                    continue
+                if child.type in MESH_EXPORT_OBJECT_TYPES:
+                    if visit(child) is False:
+                        return False
+                else:
+                    return False
+            return True
+
+        if visit(obj) is False:
+            return None
+        return source_objects, boundaries
+
+    def _collection_optimization_plan(self, collection, render_objects):
+        mesh_objects = []
+        object_roots = []
+        object_boundaries = []
+        collection_boundaries = []
+
+        def visit_collection(current, prefix=Matrix.Identity(4),
+                             instance_contents=False):
+            for child in current.children:
+                if child.hide_render:
+                    continue
+                setting = collection_optimize_meshes(child)
+                if setting is False:
+                    collection_boundaries.append(child)
+                else:
+                    visit_collection(child, prefix, instance_contents)
+            for obj in current.objects:
+                if obj.parent is not None or obj.hide_render:
+                    continue
+                if obj.instance_collection is not None:
+                    setting = collection_optimize_meshes(obj.instance_collection)
+                    if setting is False:
+                        object_roots.append(obj)
+                    else:
+                        instance_matrix = (
+                            prefix @ blender_local_matrix(obj)
+                            @ Matrix.Translation(
+                                -obj.instance_collection.instance_offset))
+                        visit_collection(
+                            obj.instance_collection, instance_matrix, True)
+                    continue
+                if not instance_contents and obj not in render_objects:
+                    continue
+                if object_optimize_meshes(obj) is False:
+                    object_roots.append(obj)
+                    continue
+                if self._optimization_branch_safe(obj):
+                    for source in self._mesh_branch_objects(obj):
+                        mesh_objects.append((source, prefix @ source.matrix_world))
+                    for descendant in obj.children_recursive:
+                        if object_optimize_meshes(descendant) is False:
+                            object_boundaries.append(descendant)
+                    for descendant in obj.children_recursive:
+                        if (descendant.hide_render
+                                or descendant.instance_collection is None):
+                            continue
+                        if descendant.instance_collection is not None:
+                            setting = collection_optimize_meshes(
+                                descendant.instance_collection)
+                            if setting is not False:
+                                instance_matrix = (
+                                    prefix @ descendant.matrix_world
+                                    @ Matrix.Translation(
+                                        -descendant.instance_collection.instance_offset))
+                                visit_collection(
+                                    descendant.instance_collection,
+                                    instance_matrix, True)
+                else:
+                    object_roots.append(obj)
+
+        visit_collection(collection)
+        return (mesh_objects, object_roots, object_boundaries,
+                collection_boundaries)
+
+    @contextmanager
+    def _joined_optimization_object(self, collection, source_objects):
+        if not source_objects:
+            yield None
+            return
+
+        created_names = []
+        created_meshes = []
+        joined_objects = []
+
+        def evaluated_copy(item, name):
+            source, world_matrix = item
+            if source.type == 'MESH' and not self.s.apply_modifiers:
+                mesh = source.data.copy()
+            else:
+                depsgraph = bpy.context.evaluated_depsgraph_get()
+                evaluated = source.evaluated_get(depsgraph)
+                evaluated_mesh = evaluated.to_mesh()
+                mesh = evaluated_mesh.copy()
+                evaluated.to_mesh_clear()
+            created_meshes.append(mesh)
+            copy = source.copy()
+            copy.name = name
+            copy.data = mesh
+            copy.parent = None
+            copy.matrix_world = world_matrix.copy()
+            for modifier in list(copy.modifiers):
+                copy.modifiers.remove(modifier)
+            bpy.context.scene.collection.objects.link(copy)
+            created_names.append(copy.name)
+            return copy
+
+        def join_sources(sources, name):
+            copies = [evaluated_copy(item, f'__qt_optimize_{item[0].name}')
+                      for item in sources]
+            bpy.ops.object.select_all(action='DESELECT')
+            for copy in copies:
+                copy.select_set(True)
+            bpy.context.view_layer.objects.active = copies[0]
+            bpy.ops.object.join()
+            joined = bpy.context.view_layer.objects.active
+            joined.name = name
+            joined_objects.append(joined)
+            return joined
+
+        try:
+            joined = join_sources(
+                source_objects, f'{collection.name}_Optimized')
+            joined.data.name = f'{collection.name}_OptimizedMesh'
+            for key in list(joined.keys()):
+                del joined[key]
+
+            if getattr(self.s, 'manual_lods', False):
+                manual_by_level = {}
+                for source, source_matrix in source_objects:
+                    manual_sources, problems = manual_lod_sources(source)
+                    for problem in problems:
+                        self.s.report({'WARNING'}, problem)
+                    for level, manual_source in manual_sources.items():
+                        manual_by_level.setdefault(level, []).append(
+                            (source, manual_source))
+
+                if manual_by_level and hasattr(joined, 'qt_lod_settings'):
+                    joined.qt_lod_settings.enabled = True
+                    for level, level_sources in manual_by_level.items():
+                        selected = {source: manual
+                                    for source, manual in level_sources}
+                        lod_objects = [
+                            (selected.get(source, source), source_matrix)
+                            for source, source_matrix in source_objects]
+                        lod_joined = join_sources(
+                            lod_objects, f'{collection.name}_Optimized_LOD{level}')
+                        setattr(joined.qt_lod_settings,
+                                f'lod{level}', lod_joined)
+
+            bpy.context.view_layer.update()
+            yield joined
+        finally:
+            for obj in reversed(joined_objects):
+                if obj.name in bpy.data.objects:
+                    bpy.data.objects.remove(obj, do_unlink=True)
+            for name in created_names:
+                if name in bpy.data.objects:
+                    bpy.data.objects.remove(
+                        bpy.data.objects[name], do_unlink=True)
+            for mesh in created_meshes:
+                if mesh.name in bpy.data.meshes and mesh.users == 0:
+                    bpy.data.meshes.remove(mesh)
+
+    def _optimized_collection_blocks(self, collection, tabs, offset, render_objects,
+                                     instance_matrix, export_parent_matrix,
+                                     reference_parent_matrix, split_local_collections):
+        mesh_objects, object_roots, object_boundaries, collection_boundaries = \
+            self._collection_optimization_plan(collection, render_objects)
+        blocks = []
+        selected_names = [obj.name for obj in bpy.context.selected_objects]
+        active_name = (bpy.context.view_layer.objects.active.name
+                       if bpy.context.view_layer.objects.active else None)
+        with self._collection_layer_scope(collection):
+            with self._joined_optimization_object(collection, mesh_objects) as joined:
+                if joined is not None:
+                    blocks.extend(self._obj_qml(
+                        joined, d=tabs, offset=offset,
+                        instance_matrix=instance_matrix,
+                        export_parent_matrix=export_parent_matrix,
+                        render_objects=None,
+                        reference_parent_matrix=reference_parent_matrix))
+
+            for obj in object_roots:
+                blocks.extend(self._obj_qml(
+                    obj, d=tabs, offset=offset,
+                    instance_matrix=instance_matrix,
+                    export_parent_matrix=export_parent_matrix,
+                    render_objects=render_objects,
+                    reference_parent_matrix=reference_parent_matrix))
+
+            if object_boundaries and blocks:
+                joined_lines = blocks[0].splitlines()
+                closing = joined_lines.pop()
+                for boundary in object_boundaries:
+                    joined_lines.extend("\n".join(self._obj_qml(
+                        boundary, d=tabs + 1, offset=offset,
+                        instance_matrix=instance_matrix,
+                        export_parent_matrix=export_parent_matrix,
+                        render_objects=render_objects,
+                        reference_parent_matrix=reference_parent_matrix
+                    )).splitlines())
+                joined_lines.append(closing)
+                blocks[0] = "\n".join(joined_lines)
+
+        for child in collection_boundaries:
+            if split_local_collections and child.library is None:
+                component_type = self._build_collection_component(
+                    child, offset=offset, instance_matrix=instance_matrix,
+                    export_parent_matrix=export_parent_matrix,
+                    reference_parent_matrix=reference_parent_matrix)
+                invocation = [f'{"    " * tabs}{component_type} {{']
+                properties = custom_properties(child)
+                if 'Node.layers' in properties:
+                    invocation.append(
+                        f'{"    " * (tabs + 1)}layers: '
+                        f'{custom_qml_value(properties["Node.layers"], child.name)}')
+                invocation.append(f'{"    " * tabs}}}')
+                blocks.extend(invocation)
+                continue
+
+            with self._collection_layer_scope(child):
+                child_lines = self.process_collection(
+                    child, tabs=tabs + 1, offset=offset,
+                    instance_matrix=instance_matrix,
+                    export_parent_matrix=export_parent_matrix,
+                    render_objects=render_objects,
+                    reference_parent_matrix=reference_parent_matrix,
+                    split_local_collections=False)
+            node_lines = [
+                f'{"    " * tabs}Node {{',
+                *child_lines,
+                f'{"    " * tabs}}}',
+            ]
+            blocks.extend(self._apply_collection_custom_properties(
+                child, node_lines))
+        bpy.ops.object.select_all(action='DESELECT')
+        for name in selected_names:
+            if name in bpy.data.objects:
+                bpy.data.objects[name].select_set(True)
+        if active_name is not None and active_name in bpy.data.objects:
+            bpy.context.view_layer.objects.active = bpy.data.objects[active_name]
+        return blocks
+
+    def _optimized_object_blocks(self, obj, d, offset, instance_matrix,
+                                 export_parent_matrix, render_objects,
+                                 reference_parent_matrix):
+        plan = self._object_optimization_plan(obj)
+        if plan is None:
+            return None
+        source_objects, boundaries = plan
+        joined_sources = [
+            (source, obj.parent.matrix_world.inverted() @ world
+             if obj.parent is not None else world)
+            for source, world in source_objects
+        ]
+
+        blocks = []
+        with self._joined_optimization_object(obj, joined_sources) as joined:
+            if joined is None:
+                return None
+            joined.parent = obj.parent
+            joined.matrix_world = obj.matrix_world.copy()
+            for key, value in self._object_custom_properties(obj).items():
+                if key != 'optimizeMeshes':
+                    set_custom_property(joined, key, value)
+            blocks.extend(self._obj_qml(
+                joined, d=d, offset=offset, instance_matrix=instance_matrix,
+                export_parent_matrix=export_parent_matrix,
+                render_objects=None,
+                reference_parent_matrix=reference_parent_matrix))
+
+        if boundaries and blocks:
+            lines = blocks[0].splitlines()
+            closing = lines.pop()
+            for boundary in boundaries:
+                lines.extend("\n".join(self._obj_qml(
+                    boundary, d=d + 1, offset=offset,
+                    instance_matrix=instance_matrix,
+                    export_parent_matrix=export_parent_matrix,
+                    render_objects=render_objects,
+                    reference_parent_matrix=reference_parent_matrix
+                )).splitlines())
+            lines.append(closing)
+            blocks = ["\n".join(lines)]
+        return blocks
+
     def _collection_component_type(self, collection):
         if collection in self._collection_components:
             return self._collection_components[collection]['type']
@@ -1978,6 +2403,11 @@ class BalsamExporter:
                            render_objects=None, reference_parent_matrix=None, split_local_collections=False):
         if render_objects is None:
             render_objects = renderable_collection_objects(collection)
+        if collection_optimize_meshes(collection) is True:
+            return self._optimized_collection_blocks(
+                collection, tabs, offset, render_objects, instance_matrix,
+                export_parent_matrix, reference_parent_matrix,
+                split_local_collections)
         objs_ = []
         node_blocks_ = []
         col_offs_ = qt_pos(collection.instance_offset) if self.s.convert_coords else tuple(

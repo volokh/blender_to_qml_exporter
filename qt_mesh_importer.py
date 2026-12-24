@@ -509,12 +509,26 @@ def _make_material(name: str, index: int):
 
     mat = bpy.data.materials.new(name or f"subset_{index}")
     hue = (index * 0.173) % 1.0
-    mat.diffuse_color = (
+    color = (
         0.45 + 0.35 * math.sin((hue + 0.00) * math.tau) ** 2,
         0.45 + 0.35 * math.sin((hue + 0.33) * math.tau) ** 2,
         0.45 + 0.35 * math.sin((hue + 0.66) * math.tau) ** 2,
         1.0,
     )
+    mat.diffuse_color = color
+    mat.use_nodes = True
+    principled = next(
+        (node for node in mat.node_tree.nodes
+         if node.type == 'BSDF_PRINCIPLED'),
+        None,
+    )
+    if principled is None:
+        output = mat.node_tree.nodes.get('Material Output')
+        principled = mat.node_tree.nodes.new('ShaderNodeBsdfPrincipled')
+        mat.node_tree.links.new(principled.outputs['BSDF'],
+                                output.inputs['Surface'])
+    principled.inputs['Base Color'].default_value = color
+    principled.inputs['Roughness'].default_value = 0.5
     return mat
 
 

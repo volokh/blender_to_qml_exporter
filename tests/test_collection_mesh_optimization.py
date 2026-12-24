@@ -1,0 +1,300 @@
+"""Run: Blender --background --factory-startup --python-exit-code 1 --python this_file.py."""
+import importlib.util
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import bpy
+
+
+root = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    'collection_mesh_optimization_test', root / '__init__.py',
+    submodule_search_locations=[str(root)],
+)
+addon = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = addon
+spec.loader.exec_module(addon)
+
+bpy.ops.object.select_all(action='SELECT')
+bpy.ops.object.delete(use_global=False)
+
+
+def mesh(name, x, material):
+    data = bpy.data.meshes.new(name + 'Mesh')
+    data.from_pydata(
+        [(x, 0, 0), (x + 1, 0, 0), (x, 1, 0)],
+        [],
+        [(0, 1, 2)],
+    )
+    data.materials.append(material)
+    obj = bpy.data.objects.new(name, data)
+    return obj
+
+
+settings = SimpleNamespace(
+    report=lambda *_args: None,
+    convert_coords=True,
+    export_animations=False,
+    export_lights=False,
+    export_cameras=False,
+    apply_modifiers=True,
+    generate_lods=False,
+    manual_lods=False,
+)
+
+with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folder:
+    output = Path(folder)
+    material = bpy.data.materials.new('OptimizedMaterial')
+    second_material = bpy.data.materials.new('OptimizedMaterial2')
+    optimized = bpy.data.collections.new('OptimizedCollection')
+    optimized['optimizeMeshes'] = True
+    optimized['Node.layers'] = 3
+    bpy.context.scene.collection.children.link(optimized)
+
+    first = mesh('JoinedA', 0, material)
+    second = mesh('JoinedB', 2, second_material)
+    optimized.objects.link(first)
+    optimized.objects.link(second)
+    false_root = mesh('CollectionObjectBoundary', 1, material)
+    false_root['optimizeMeshes'] = False
+    false_child = mesh('CollectionObjectBoundaryChild', 1.5, material)
+    false_child.parent = false_root
+    optimized.objects.link(false_root)
+    optimized.objects.link(false_child)
+
+    inherited = bpy.data.collections.new('InheritedNested')
+    third = mesh('JoinedC', 4, material)
+    inherited.objects.link(third)
+    optimized.children.link(inherited)
+
+    boundary = bpy.data.collections.new('SeparateNested')
+    boundary['optimizeMeshes'] = False
+    fourth = mesh('SeparateD', 6, material)
+    boundary.objects.link(fourth)
+    optimized.children.link(boundary)
+
+    object_owned = bpy.data.collections.new('ObjectOwnedOptimization')
+    object_root = mesh('ObjectOptimizeRoot', 10, material)
+    object_root['optimizeMeshes'] = True
+    object_child = mesh('ObjectOptimizeChild', 12, material)
+    object_child.parent = object_root
+    object_boundary = mesh('ObjectOptimizeBoundary', 14, material)
+    object_boundary['optimizeMeshes'] = False
+    object_boundary.parent = object_child
+    object_owned.objects.link(object_root)
+    object_owned.objects.link(object_child)
+    object_owned.objects.link(object_boundary)
+    object_instance_source = bpy.data.collections.new(
+        'ObjectOptimizeInstanceSource')
+    object_instance_source.objects.link(
+        mesh('ObjectOptimizeInstanceMesh', 16, material))
+    object_instance = bpy.data.objects.new('ObjectOptimizeInstance', None)
+    object_instance.instance_type = 'COLLECTION'
+    object_instance.instance_collection = object_instance_source
+    object_instance.parent = object_root
+    object_owned.objects.link(object_instance)
+    bpy.context.scene.collection.children.link(object_owned)
+
+    controlled = mesh('ControlledParent', 8, material)
+    control = bpy.data.objects.new('ControlledChild', None)
+    control['qml_type'] = 'Qml.Rheostat'
+    control.parent = controlled
+    optimized.objects.link(controlled)
+    optimized.objects.link(control)
+
+    original_objects = {
+        obj.name: (obj.data, tuple(obj.matrix_world.translation))
+        for obj in [first, second, third, fourth, controlled]
+    }
+    bpy.context.view_layer.update()
+
+    exporter = addon.BalsamExporter(str(output / 'Scene.qml'), settings)
+    assert exporter.export() == {'FINISHED'}
+
+    component = (output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
+    boundary_component = (output / 'SeparateNested.qml').read_text(encoding='utf-8')
+    scene = (output / 'Scene.qml').read_text(encoding='utf-8')
+    object_component = (
+        output / 'ObjectOwnedOptimization.qml').read_text(encoding='utf-8')
+
+    optimized_sources = [
+        path for path in output.joinpath('meshes').glob(
+            'OptimizedCollection_OptimizedMesh.mesh')
+    ]
+    assert len(optimized_sources) == 1, sorted(path.name for path in output.joinpath('meshes').glob('*.mesh'))
+    assert component.count(
+        'objectName: "OptimizedCollection_Optimized"') == 1, component
+    assert 'objectName: "JoinedA"' not in component
+    assert 'objectName: "JoinedB"' not in component
+    assert 'objectName: "JoinedC"' not in component
+    assert 'objectName: "ControlledParent"' in component
+    assert 'LM.RheostatButton {' in component
+    assert 'objectName: "SeparateD"' in boundary_component
+    assert 'objectName: "CollectionObjectBoundary"' in component
+    assert 'objectName: "CollectionObjectBoundaryChild"' in component
+    assert 'optimizeMeshes' not in component + boundary_component
+    assert 'layers: 3' in scene
+    assert component.count('layers: parent.layers') >= 2
+    assert 'objectName: "ObjectOptimizeRoot_Optimized"' in object_component
+    assert 'objectName: "ObjectOptimizeRoot"' not in object_component
+    assert 'objectName: "ObjectOptimizeChild"' not in object_component
+    assert 'objectName: "ObjectOptimizeBoundary"' in object_component
+    assert 'objectName: "ObjectOptimizeInstance"' not in object_component
+
+    object_parent = mesh('CollectionObjectParent', 22, material)
+    object_start = mesh('CollectionObjectStart', 24, material)
+    object_start['optimizeMeshes'] = True
+    object_child = mesh('CollectionObjectStartChild', 26, material)
+    object_child.parent = object_start
+    object_start.parent = object_parent
+    object_owned.objects.link(object_parent)
+    object_owned.objects.link(object_start)
+    object_owned.objects.link(object_child)
+    bpy.context.view_layer.update()
+    hierarchy_exporter = addon.BalsamExporter(
+        str(output / 'ObjectHierarchy.qml'), settings)
+    hierarchy_exporter.export()
+    hierarchy_component = (
+        output / 'ObjectOwnedOptimization.qml').read_text(encoding='utf-8')
+    assert 'objectName: "CollectionObjectParent"' in hierarchy_component
+    assert 'CollectionObjectStart_Optimized' in hierarchy_component
+    assert 'objectName: "CollectionObjectStart"' not in hierarchy_component
+    assert 'objectName: "CollectionObjectStartChild"' not in hierarchy_component
+    assert hierarchy_component.index('objectName: "CollectionObjectParent"') < (
+        hierarchy_component.index('CollectionObjectStart_Optimized'))
+    assert 'optimizeMeshes' not in object_component
+    assert object_component.index('ObjectOptimizeRoot_Optimized') < (
+        object_component.index('ObjectOptimizeBoundary'))
+
+    report = addon.validate_qt_mesh(str(optimized_sources[0]))
+    assert report['meshes'][0]['lods'][0]['vertices'] == 9, report
+    assert len(report['meshes'][0]['subsets']) == 2, report
+
+    addon.lod_settings_register()
+    try:
+        lod_a = mesh('JoinedA_LOD1', 0, material)
+        lod_b = mesh('JoinedB_LOD1', 2, material)
+        for source, lod in [(first, lod_a), (second, lod_b)]:
+            source.qt_lod_settings.enabled = True
+            source.qt_lod_settings.lod1 = lod
+        settings.manual_lods = True
+        manual_exporter = addon.BalsamExporter(
+            str(output / 'ManualScene.qml'), settings)
+        manual_exporter.export()
+        manual_sources = [
+            path for path in output.joinpath('meshes').glob(
+                'OptimizedCollection_OptimizedMesh_MLODs.mesh')
+        ]
+        assert len(manual_sources) == 1, manual_sources
+        manual_report = addon.validate_qt_mesh(str(manual_sources[0]))
+        assert len(manual_report['meshes'][0]['lods']) == 2, manual_report
+        assert manual_report['meshes'][0]['lods'][1]['vertices'] == 12, manual_report
+    finally:
+        settings.manual_lods = False
+        for source in [first, second]:
+            source.qt_lod_settings.enabled = False
+        addon.lod_settings_unregister()
+
+    dense_mesh = bpy.data.meshes.new('DenseOptimizedMesh')
+    vertices = [(float(x), float(y), 0.0)
+                for y in range(11) for x in range(11)]
+    faces = []
+    for y in range(10):
+        for x in range(10):
+            corner = y * 11 + x
+            faces.append((corner, corner + 1, corner + 12, corner + 11))
+    dense_mesh.from_pydata(vertices, [], faces)
+    dense_mesh.materials.append(material)
+    dense = bpy.data.objects.new('DenseOptimizedObject', dense_mesh)
+    optimized.objects.link(dense)
+    bpy.context.view_layer.update()
+    settings.generate_lods = True
+    settings.generate_lod_count = 1
+    generated_exporter = addon.BalsamExporter(
+        str(output / 'GeneratedScene.qml'), settings)
+    generated_exporter.export()
+    generated_sources = [
+        path for path in output.joinpath('meshes').glob(
+            'OptimizedCollection_OptimizedMesh_LODs.mesh')
+    ]
+    assert len(generated_sources) == 1, generated_sources
+    generated_report = addon.validate_qt_mesh(str(generated_sources[0]))
+    assert len(generated_report['meshes'][0]['lods']) >= 2, generated_report
+
+    assert len([obj for obj in bpy.data.objects
+                if obj.name.startswith('__qt_optimize_')]) == 0
+    for name, (data, translation) in original_objects.items():
+        assert bpy.data.objects[name].data == data
+        assert tuple(bpy.data.objects[name].matrix_world.translation) == translation
+
+    hidden_collection = bpy.data.collections.new('HiddenInstanceSource')
+    hidden_collection.hide_render = True
+    hidden_collection.objects.link(mesh(
+        'HiddenSourceMember', 16, material))
+    hidden_parent = mesh('HiddenBarrierParent', 12, material)
+    hidden_child = mesh('HiddenBarrierChild', 14, material)
+    hidden_child.parent = hidden_parent
+    hidden_instance = bpy.data.objects.new('HiddenBarrierInstance', None)
+    hidden_instance.instance_type = 'COLLECTION'
+    hidden_instance.instance_collection = hidden_collection
+    hidden_instance.parent = hidden_child
+    optimized.objects.link(hidden_parent)
+    optimized.objects.link(hidden_child)
+    optimized.objects.link(hidden_instance)
+    bpy.context.view_layer.update()
+
+    hidden_exporter = addon.BalsamExporter(
+        str(output / 'HiddenBarrier.qml'), settings)
+    hidden_exporter.export()
+    hidden_component = (
+        output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
+    assert hidden_component.count(
+        'objectName: "OptimizedCollection_Optimized"') == 1, hidden_component
+    assert 'objectName: "HiddenBarrierParent"' not in hidden_component
+    assert 'objectName: "HiddenBarrierChild"' not in hidden_component
+    hidden_mesh = next(
+        path for path in output.joinpath('meshes').glob(
+            '*OptimizedMesh*.mesh'))
+    hidden_report = addon.validate_qt_mesh(str(hidden_mesh))
+    visible_vertices = hidden_report['meshes'][0]['lods'][0]['vertices']
+    hidden_instance.hide_render = True
+    bpy.context.view_layer.update()
+    disabled_exporter = addon.BalsamExporter(
+        str(output / 'HiddenDisabled.qml'), settings)
+    disabled_exporter.export()
+    disabled_mesh = next(
+        path for path in output.joinpath('meshes').glob(
+            '*OptimizedMesh*.mesh'))
+    disabled_report = addon.validate_qt_mesh(str(disabled_mesh))
+    assert (disabled_report['meshes'][0]['lods'][0]['vertices']
+            == visible_vertices - 3), (visible_vertices, disabled_report)
+
+    instance_source = bpy.data.collections.new('OptimizableInstanceSource')
+    instanced_mesh = mesh('InstancedSourceMesh', 20, material)
+    instance_source.objects.link(instanced_mesh)
+    traversable_instance = bpy.data.objects.new('TraversableInstance', None)
+    traversable_instance.instance_type = 'COLLECTION'
+    traversable_instance.instance_collection = instance_source
+    traversable_instance.location.x = 3
+    optimized.objects.link(traversable_instance)
+    bpy.context.view_layer.update()
+
+    traversable_exporter = addon.BalsamExporter(
+        str(output / 'TraversableInstance.qml'), settings)
+    traversable_exporter.export()
+    traversable_component = (
+        output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
+    assert 'objectName: "TraversableInstance"' not in traversable_component
+    assert 'objectName: "OptimizedCollection_Optimized"' in traversable_component
+
+    instance_source['optimizeMeshes'] = False
+    protected_exporter = addon.BalsamExporter(
+        str(output / 'ProtectedInstance.qml'), settings)
+    protected_exporter.export()
+    protected_component = (
+        output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
+    assert 'objectName: "TraversableInstance"' in protected_component
+
+print('COLLECTION_MESH_OPTIMIZATION_TESTS_OK')
