@@ -2524,26 +2524,80 @@ class BalsamExporter:
                         render_objects=None,
                         reference_parent_matrix=reference_parent_matrix,
                         local_world_override=local)
-                definitions = []
-                # Inline component definitions must be siblings in QML.
-                for index in reversed(range(len(scopes))):
-                    schema, assignments = scopes[index]
+                if scopes:
                     indent = '    ' * (depth - 1)
                     component = f'OptimizedBoundary{boundary_number}'
-                    if index:
-                        component += f'Scope{index}'
-                    definitions.extend([f'{indent}component {component}: Node {{',
+                    names = set()
+                    mappings = []
+                    for index in reversed(range(len(scopes))):
+                        mapping = {}
+                        for prop in scopes[index][0]:
+                            name = prop['qml_name']
+                            candidate = name
+                            if candidate in names:
+                                candidate = f'_boundaryScope{index}_{name}'
+                                while candidate in names:
+                                    candidate += '_'
+                            mapping[name] = candidate
+                            names.add(candidate)
+                        mappings.insert(0, mapping)
+
+                    def parent_expression(value, mapping):
+                        if all(name == mapped for name, mapped in mapping.items()):
+                            return value
+                        if re.search(r'/(?:\\.|[^/\\\n])*\broot\b'
+                                     r'(?:\\.|[^/\\\n])*/[a-z]*', value):
+                            raise ValueError(
+                                f"{boundary.name}: cannot safely forward an expression "
+                                "with a root reference inside a regular expression")
+                        pattern = re.compile(
+                            r'''("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|'''
+                            r'''`(?:\\.|[^`\\])*`|//[^\n]*|/\*[\s\S]*?\*/)|'''
+                            r'''(?<![\w$.])root\s*(?:\.\s*([A-Za-z_]\w*)|'''
+                            r'''\[\s*(['"])([A-Za-z_]\w*)\3\s*\])|'''
+                            r'''(?<![\w$.])root\b''')
+
+                        def replace(match):
+                            if match.group(1):
+                                if (match.group(1).startswith('`')
+                                        and re.search(r'\$\{[^}]*\broot\b', match.group(1))
+                                        and any(name != mapped
+                                                for name, mapped in mapping.items())):
+                                    raise ValueError(
+                                        f"{boundary.name}: cannot forward a template literal "
+                                        "with conflicting collection property names")
+                                return match.group(0)
+                            name = match.group(2) or match.group(4)
+                            if name is None:
+                                if any(key != mapped for key, mapped in mapping.items()):
+                                    raise ValueError(
+                                        f"{boundary.name}: cannot forward a dynamic root "
+                                        "reference with conflicting collection property names")
+                                return match.group(0)
+                            return f'root.{mapping.get(name, name)}'
+
+                        return pattern.sub(replace, value)
+
+                    declarations = []
+                    for index, (schema, assignments) in enumerate(scopes):
+                        values = dict(assignments)
+                        for prop in schema:
+                            name = prop['qml_name']
+                            declaration = (f'{indent}    property {prop["qml_type"]} '
+                                           f'{mappings[index][name]}')
+                            if index and name in values:
+                                declaration += ': ' + parent_expression(
+                                    values[name], mappings[index - 1])
+                            declarations.append(declaration)
+                    return [f'{indent}component {component}: Node {{',
                             f'{indent}    id: root',
-                            *[f'{indent}    property {prop["qml_type"]} {prop["qml_name"]}'
-                              for prop in schema],
+                            *declarations,
                             f'{indent}    layers: parent.layers',
-                            *result, f'{indent}}}'])
-                    invocation_indent = indent if index == 0 else indent + '    '
-                    result = [f'{invocation_indent}{component} {{',
-                              *[f'{invocation_indent}    {name}: {value}'
-                                for name, value in assignments],
-                              f'{invocation_indent}}}']
-                return definitions + result
+                            *result, f'{indent}}}', f'{indent}{component} {{',
+                            *[f'{indent}    {mappings[0][name]}: {value}'
+                              for name, value in scopes[0][1]],
+                            f'{indent}}}']
+                return result
         finally:
             self._optimization_id_suffix = previous
 

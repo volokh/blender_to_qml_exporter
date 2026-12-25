@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='optimization-boundary-properties-') as 
     inner = bpy.data.objects.new('InnerSwitchInstance', None)
     inner.instance_type = 'COLLECTION'
     inner.instance_collection = linked
-    inner['hoverText'] = 'root.outerCaption'
+    inner['hoverText'] = 'root["hoverText"] + " root.hoverText"'
     inner.location = (3, 5, 1)
     nested_source.objects.link(inner)
     nested_optimized = bpy.data.collections.new('NestedOptimized')
@@ -103,6 +103,7 @@ with tempfile.TemporaryDirectory(prefix='optimization-boundary-properties-') as 
     outer.instance_type = 'COLLECTION'
     outer.instance_collection = nested_source
     outer['outerCaption'] = '"Nested"'
+    outer['hoverText'] = '"Nested"'
     outer.location = (10, 4, 2)
     nested_optimized.objects.link(outer)
 
@@ -151,7 +152,9 @@ with tempfile.TemporaryDirectory(prefix='optimization-boundary-properties-') as 
     assert all(obj != inner for obj, _matrix, _context in nested_boundaries)
     assert 'property var outerCaption' in nested_qml, nested_qml
     assert 'outerCaption: "Nested"' in nested_qml, nested_qml
-    assert 'hoverText: root.outerCaption' in nested_qml, nested_qml
+    assert ('hoverText: root._boundaryScope0_hoverText + " root.hoverText"'
+            in nested_qml), nested_qml
+    assert not re.search(r'OptimizedBoundary\d+Scope\d+', nested_qml), nested_qml
     assert 'SwitchSource {' not in nested_qml, nested_qml
     assert 'objectName: "JoinableSwitch"' not in nested_qml, nested_qml
     linked_handle = linked.objects['SwitchHandle']
@@ -207,12 +210,12 @@ TestCase {
     function test_nested() {
         const scene = nestedComponent.createObject(null);
         verify(scene !== null);
-        compare(controlValues(scene), "Nested,Nested");
+        compare(controlValues(scene), "Nested root.hoverText,Nested root.hoverText");
         for (const child of scene.children) {
-            if (child.outerCaption !== undefined)
-                child.outerCaption = "Changed";
+            if (child._boundaryScope0_hoverText !== undefined)
+                child._boundaryScope0_hoverText = "Changed";
         }
-        compare(controlValues(scene), "Changed,Changed");
+        compare(controlValues(scene), "Changed root.hoverText,Changed root.hoverText");
         scene.destroy();
     }
     function test_reusable() {
@@ -233,6 +236,20 @@ TestCase {
 ''')
         subprocess.run([runner, '-input', str(output / 'tst_Boundaries.qml')],
                        check=True, env=os.environ.copy())
+
+    original_hover = inner['hoverText']
+    inner['hoverText'] = 'root[key]'
+    try:
+        failing_dynamic = addon.BalsamExporter(str(output / 'DynamicScene.qml'), settings)
+        try:
+            failing_dynamic.export()
+        except ValueError as error:
+            assert 'dynamic root reference' in str(error), error
+        else:
+            raise AssertionError('Expected an unsupported dynamic root reference error')
+        assert {obj: dict(obj.items()) for obj in linked.all_objects} == originals
+    finally:
+        inner['hoverText'] = original_hover
 
     class FailingExporter(addon.BalsamExporter):
         def _obj_qml(self, obj, *args, **kwargs):
