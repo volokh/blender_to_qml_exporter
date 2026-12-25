@@ -186,6 +186,11 @@ parent QML. No forwarding bindings are added automatically.
   Rotation and non-uniform scale from every optimized object are baked into the
   temporary mesh before joining, so the resulting Model uses a common identity
   scale and child transforms cannot be distorted by the join's active object.
+  Preserved branches retain their individual instance, parent, and collection
+  offset transforms. When their combined transform contains shear, additional
+  transform nodes preserve the complete pose without flattening the controlled
+  subtree. Repeated preserved branches use distinct generated animation IDs;
+  branches with authored `self.id` values use separate inline component scopes.
   The same boolean property can be set on a mesh object. `true` starts a join
   for that mesh and its optimizable children even when its collection is not
   optimized. `false` interrupts an optimization inherited from a parent

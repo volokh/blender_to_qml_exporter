@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import bpy
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from optimization_transform_helpers import check_worlds
 
 root = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -217,22 +219,8 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'objectName: "ProtectedStop"' in component
     assert 'LM.PropertyAnimation {' in component
 
-    expected_matrix = (
-        addon.AXIS_FIX @ transform_stop.matrix_world
-        @ addon.AXIS_FIX.inverted())
-    expected_pos, _rotation, _scale = expected_matrix.decompose()
-    stop_name_index = component.index(
-        'objectName: "TransformOptimizeStop"')
-    transformed = component[
-        component.rfind('Model {', 0, stop_name_index):]
-    assert 'objectName: "TransformOptimizeStop"' in transformed
-    position = re.search(
-        r'position:\s*Qt\.vector3d\(([^)]+)\)', transformed)
-    assert position is not None, transformed
-    actual_pos = tuple(float(value.strip()) for value in position.group(1).split(','))
-    assert all(abs(actual - expected) < 1e-4
-               for actual, expected in zip(actual_pos, expected_pos)), (
-                   actual_pos, tuple(expected_pos), component)
+    check_worlds(component, 'TransformOptimizeStop',
+                 [transform_stop.matrix_world], addon.AXIS_FIX)
     assert 'objectName: "JoinedCurve"' not in component
     assert 'objectName: "ControlledParent"' in component
     assert 'LM.RheostatButton {' in component
@@ -302,8 +290,12 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'scale: Qt.vector3d(1, 1, 1)' in scaled_qml, object_component
     scaled_mesh = addon.validate_qt_mesh(str(
         output / 'meshes/ScaledOptimizeRoot_OptimizedMesh.mesh'))
-    assert scaled_mesh['meshes'][0]['subsets'][0]['boundsMin'][0] < -1.0
-    assert scaled_mesh['meshes'][0]['subsets'][0]['boundsMax'][0] > 1.0
+    bounds = scaled_mesh['meshes'][0]['subsets'][0]
+    points = [addon.AXIS_FIX @ obj.matrix_world @ vertex.co
+              for obj in (scaled_root, scaled_child) for vertex in obj.data.vertices]
+    for axis in range(3):
+        assert abs(bounds['boundsMin'][axis] - min(point[axis] for point in points)) < 0.002, bounds
+        assert abs(bounds['boundsMax'][axis] - max(point[axis] for point in points)) < 0.002, bounds
 
     report = addon.validate_qt_mesh(str(optimized_sources[0]))
     assert report['meshes'][0]['lods'][0]['vertices'] > 9, report
