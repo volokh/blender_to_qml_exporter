@@ -198,11 +198,10 @@ parent QML. No forwarding bindings are added automatically.
   branches with authored `self.id` values use separate inline component scopes.
   Inline boundaries retain the collection-instance property declarations and
   values, so expressions such as `root.hoverText` still bind to the appropriate
-  instance, including nested collection-instance scopes. A single boundary
-  carries properties from those scopes; conflicting names are renamed internally.
-  For conflicting names, dynamic `root` references, template interpolations
-  involving `root`, and ambiguous regular expressions containing `root`
-  cannot be flattened and produce an export error.
+  instance, including nested collection-instance overrides. Each boundary
+  declares each property once and receives its value on the instance. Expressions
+  retain their authored QML form; a redundant `root.property` forwarding
+  assignment does not replace an outer value for the same property.
   The same boolean property can be set on a mesh object. `true` starts a join
   for that mesh and its optimizable children even when its collection is not
   optimized. `false` interrupts an optimization inherited from a parent

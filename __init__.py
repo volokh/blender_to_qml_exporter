@@ -2489,25 +2489,29 @@ class BalsamExporter:
         self._optimization_id_suffix = f'_opt{boundary_number}'
         try:
             with ExitStack() as stack:
-                scopes = []
+                schema = {}
+                assignments = {}
                 for instance in instance_context:
                     properties, qml_value, values = stack.enter_context(
                         self._collection_instance_properties(instance))
-                    schema = self._collection_instance_qml_schemas.get(
+                    instance_schema = self._collection_instance_qml_schemas.get(
                         instance.instance_collection, properties)
-                    assignments = [(prop['qml_name'], qml_value(prop['value']))
-                                   for prop in values]
-                    if schema:
-                        scopes.append((schema, assignments))
-                if not scopes and any(
+                    for prop in instance_schema:
+                        schema[prop['qml_name']] = prop
+                    for prop in values:
+                        name = prop['qml_name']
+                        value = qml_value(prop['value'])
+                        if name not in assignments or value != f'root.{name}':
+                            assignments[name] = value
+                scoped = bool(schema) or any(
                         'self.id' in self._object_custom_properties(obj)
-                        for obj in (boundary, *boundary.children_recursive)):
-                    schema = (self._active_collection_qml_scopes[-1]
-                              if self._active_collection_qml_scopes else [])
-                    assignments = [(prop['qml_name'], f'root.{prop["qml_name"]}')
-                                   for prop in schema]
-                    scopes.append((schema, assignments))
-                if scopes:
+                        for obj in (boundary, *boundary.children_recursive))
+                if not schema and scoped:
+                    outer_schema = (self._active_collection_qml_scopes[-1]
+                                    if self._active_collection_qml_scopes else [])
+                    schema = {prop['qml_name']: prop for prop in outer_schema}
+                    assignments = {name: f'root.{name}' for name in schema}
+                if scoped:
                     depth += 1
                 location, rotation, scale = qt_local.decompose()
                 reconstructed = Matrix.LocRotScale(location, rotation, scale)
@@ -2524,78 +2528,17 @@ class BalsamExporter:
                         render_objects=None,
                         reference_parent_matrix=reference_parent_matrix,
                         local_world_override=local)
-                if scopes:
+                if scoped:
                     indent = '    ' * (depth - 1)
                     component = f'OptimizedBoundary{boundary_number}'
-                    names = set()
-                    mappings = []
-                    for index in reversed(range(len(scopes))):
-                        mapping = {}
-                        for prop in scopes[index][0]:
-                            name = prop['qml_name']
-                            candidate = name
-                            if candidate in names:
-                                candidate = f'_boundaryScope{index}_{name}'
-                                while candidate in names:
-                                    candidate += '_'
-                            mapping[name] = candidate
-                            names.add(candidate)
-                        mappings.insert(0, mapping)
-
-                    def parent_expression(value, mapping):
-                        if all(name == mapped for name, mapped in mapping.items()):
-                            return value
-                        if re.search(r'/(?:\\.|[^/\\\n])*\broot\b'
-                                     r'(?:\\.|[^/\\\n])*/[a-z]*', value):
-                            raise ValueError(
-                                f"{boundary.name}: cannot safely forward an expression "
-                                "with a root reference inside a regular expression")
-                        pattern = re.compile(
-                            r'''("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|'''
-                            r'''`(?:\\.|[^`\\])*`|//[^\n]*|/\*[\s\S]*?\*/)|'''
-                            r'''(?<![\w$.])root\s*(?:\.\s*([A-Za-z_]\w*)|'''
-                            r'''\[\s*(['"])([A-Za-z_]\w*)\3\s*\])|'''
-                            r'''(?<![\w$.])root\b''')
-
-                        def replace(match):
-                            if match.group(1):
-                                if (match.group(1).startswith('`')
-                                        and re.search(r'\$\{[^}]*\broot\b', match.group(1))
-                                        and any(name != mapped
-                                                for name, mapped in mapping.items())):
-                                    raise ValueError(
-                                        f"{boundary.name}: cannot forward a template literal "
-                                        "with conflicting collection property names")
-                                return match.group(0)
-                            name = match.group(2) or match.group(4)
-                            if name is None:
-                                if any(key != mapped for key, mapped in mapping.items()):
-                                    raise ValueError(
-                                        f"{boundary.name}: cannot forward a dynamic root "
-                                        "reference with conflicting collection property names")
-                                return match.group(0)
-                            return f'root.{mapping.get(name, name)}'
-
-                        return pattern.sub(replace, value)
-
-                    declarations = []
-                    for index, (schema, assignments) in enumerate(scopes):
-                        values = dict(assignments)
-                        for prop in schema:
-                            name = prop['qml_name']
-                            declaration = (f'{indent}    property {prop["qml_type"]} '
-                                           f'{mappings[index][name]}')
-                            if index and name in values:
-                                declaration += ': ' + parent_expression(
-                                    values[name], mappings[index - 1])
-                            declarations.append(declaration)
                     return [f'{indent}component {component}: Node {{',
                             f'{indent}    id: root',
-                            *declarations,
+                            *[f'{indent}    property {prop["qml_type"]} {name}'
+                              for name, prop in schema.items()],
                             f'{indent}    layers: parent.layers',
                             *result, f'{indent}}}', f'{indent}{component} {{',
-                            *[f'{indent}    {mappings[0][name]}: {value}'
-                              for name, value in scopes[0][1]],
+                            *[f'{indent}    {name}: {value}'
+                              for name, value in assignments.items()],
                             f'{indent}}}']
                 return result
         finally:
