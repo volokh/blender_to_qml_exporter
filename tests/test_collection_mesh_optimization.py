@@ -91,6 +91,27 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     boundary.objects.link(fourth)
     optimized.children.link(boundary)
 
+    transform_root = mesh('TransformOptimizeRoot', 70, material)
+    transform_root['optimizeMeshes'] = True
+    transform_root.location = (2.0, 3.0, 4.0)
+    transform_root.rotation_euler = (0.2, 0.3, 0.4)
+    transform_root.scale = (1.5, 1.25, 0.75)
+    transform_middle = mesh('TransformOptimizeMiddle', 72, material)
+    transform_middle.parent = transform_root
+    transform_middle.location = (1.0, 2.0, 3.0)
+    transform_stop = mesh('TransformOptimizeStop', 74, material)
+    transform_stop.parent = transform_middle
+    transform_stop.location = (4.0, 5.0, 6.0)
+    transform_stop.rotation_euler = (0.1, 0.2, 0.3)
+    transform_marker = bpy.data.objects.new('TransformAnimation', None)
+    transform_marker['qml_type'] = 'Qml.PropertyAnimation'
+    transform_marker['property'] = 'eulerRotation'
+    transform_marker.parent = transform_stop
+    for item in (
+            transform_root, transform_middle, transform_stop,
+            transform_marker):
+        optimized.objects.link(item)
+
     curve_data = bpy.data.curves.new('OptimizedCurveData', 'CURVE')
     curve_data.dimensions = '3D'
     curve_data.resolution_u = 1
@@ -195,6 +216,23 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'objectName: "ProtectedMiddle"' not in component
     assert 'objectName: "ProtectedStop"' in component
     assert 'LM.PropertyAnimation {' in component
+
+    expected_matrix = (
+        addon.AXIS_FIX @ transform_stop.matrix_world
+        @ addon.AXIS_FIX.inverted())
+    expected_pos, _rotation, _scale = expected_matrix.decompose()
+    stop_name_index = component.index(
+        'objectName: "TransformOptimizeStop"')
+    transformed = component[
+        component.rfind('Model {', 0, stop_name_index):]
+    assert 'objectName: "TransformOptimizeStop"' in transformed
+    position = re.search(
+        r'position:\s*Qt\.vector3d\(([^)]+)\)', transformed)
+    assert position is not None, transformed
+    actual_pos = tuple(float(value.strip()) for value in position.group(1).split(','))
+    assert all(abs(actual - expected) < 1e-4
+               for actual, expected in zip(actual_pos, expected_pos)), (
+                   actual_pos, tuple(expected_pos), component)
     assert 'objectName: "JoinedCurve"' not in component
     assert 'objectName: "ControlledParent"' in component
     assert 'LM.RheostatButton {' in component

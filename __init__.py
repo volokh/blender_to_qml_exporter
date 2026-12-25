@@ -1360,7 +1360,8 @@ class BalsamExporter:
         return None
 
     def _obj_qml(self, obj, d=2, offset=tuple((0, 0, 0)), instance_matrix=None,
-                 export_parent_matrix=None, render_objects=None, reference_parent_matrix=None):
+                 export_parent_matrix=None, render_objects=None,
+                 reference_parent_matrix=None, local_world_override=None):
 
         # Apply the same filter to top-level objects and all recursive children,
         # before writing meshes, materials, custom components or physics bodies.
@@ -1407,10 +1408,20 @@ class BalsamExporter:
         detached_root = (
             obj.parent is not None and render_objects is not None
             and obj.parent not in render_objects)
-        pos, rot, sc = (
-            qt_world_trs(obj, self.s.convert_coords)
-            if detached_root
-            else qt_local_trs(obj, self.s.convert_coords))
+        if local_world_override is not None:
+            local = local_world_override
+            if self.s.convert_coords:
+                local = AXIS_FIX @ local @ AXIS_FIX.inverted()
+            loc, rot_quat, scale = local.decompose()
+            pos = tuple(loc)
+            angles = tuple(math.degrees(v) for v in rot_quat.to_euler('ZXY'))
+            rot = angles
+            sc = tuple(scale)
+        else:
+            pos, rot, sc = (
+                qt_world_trs(obj, self.s.convert_coords)
+                if detached_root
+                else qt_local_trs(obj, self.s.convert_coords))
         pos = tuple(map(sum, zip(pos, inverse(offset))))
         parent_matrix = (
             Matrix.Identity(4) if detached_root
@@ -2029,7 +2040,9 @@ class BalsamExporter:
                 source_objects.extend(
                     (source, prefix @ world)
                     for source, world in member_sources)
-                boundaries.extend(member_boundaries)
+                boundaries.extend(
+                    (boundary, prefix)
+                    for boundary in member_boundaries)
                 return True
             return False
 
@@ -2343,13 +2356,17 @@ class BalsamExporter:
                     if isinstance(boundary, tuple):
                         boundary, boundary_prefix = boundary
                     else:
-                        boundary_prefix = instance_matrix
+                        boundary_prefix = Matrix.Identity(4)
+                    boundary_local = (
+                        (boundary_prefix or Matrix.Identity(4))
+                        @ boundary.matrix_world)
                     joined_lines.extend("\n".join(self._obj_qml(
                         boundary, d=tabs + 1, offset=offset,
-                        instance_matrix=boundary_prefix,
+                        instance_matrix=boundary_prefix or instance_matrix,
                         export_parent_matrix=export_parent_matrix,
                         render_objects=None,
-                        reference_parent_matrix=reference_parent_matrix
+                        reference_parent_matrix=reference_parent_matrix,
+                        local_world_override=boundary_local,
                     )).splitlines())
                 joined_lines.append(closing)
                 blocks[0] = "\n".join(joined_lines)
@@ -2358,13 +2375,17 @@ class BalsamExporter:
                     if isinstance(boundary, tuple):
                         boundary, boundary_prefix = boundary
                     else:
-                        boundary_prefix = instance_matrix
+                        boundary_prefix = Matrix.Identity(4)
+                    boundary_local = (
+                        (boundary_prefix or Matrix.Identity(4))
+                        @ boundary.matrix_world)
                     blocks.extend(self._obj_qml(
                         boundary, d=tabs, offset=offset,
-                        instance_matrix=boundary_prefix,
+                        instance_matrix=boundary_prefix or instance_matrix,
                         export_parent_matrix=export_parent_matrix,
                         render_objects=None,
-                        reference_parent_matrix=reference_parent_matrix))
+                        reference_parent_matrix=reference_parent_matrix,
+                        local_world_override=boundary_local))
 
         for child in collection_boundaries:
             if split_local_collections and child.library is None:
@@ -2442,13 +2463,18 @@ class BalsamExporter:
                 if isinstance(boundary, tuple):
                     boundary, boundary_prefix = boundary
                 else:
-                    boundary_prefix = instance_matrix
+                    boundary_prefix = None
+                boundary_local = (
+                    obj.matrix_world.inverted()
+                    @ (boundary_prefix or Matrix.Identity(4))
+                    @ boundary.matrix_world)
                 lines.extend("\n".join(self._obj_qml(
                     boundary, d=d + 1, offset=offset,
-                    instance_matrix=boundary_prefix,
+                    instance_matrix=boundary_prefix or instance_matrix,
                     export_parent_matrix=export_parent_matrix,
                     render_objects=None,
-                    reference_parent_matrix=reference_parent_matrix
+                    reference_parent_matrix=reference_parent_matrix,
+                    local_world_override=boundary_local,
                 )).splitlines())
             lines.append(closing)
             blocks = ["\n".join(lines)]
