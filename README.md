@@ -171,12 +171,18 @@ parent QML. No forwarding bindings are added automatically.
 - Set a boolean collection custom property named `optimizeMeshes` to join
   temporary copies of mesh-only branches into one QML `Model` and one `.mesh`
   source. Original Blender objects are not modified. The option is owned by the
-  exporter and is not declared in QML. A nested collection with
+  exporter and is not declared in QML. The export dialog's **Optimize Meshes**
+  switch is enabled by default; turn it off to ignore `optimizeMeshes` flags
+  on all objects and collections, including collection instances. Scripts can
+  use `bpy.ops.export_scene.qt_balsam(..., optimize_meshes=False)` or set
+  `settings.optimize_meshes = False` when constructing `BalsamExporter`.
+  Settings without this option retain the enabled default. A nested collection with
   `optimizeMeshes = false` stops optimization for that branch; branches
   containing controls, rigid bodies, cloth, lights, sounds, or animations remain
   separate to preserve their hierarchy. Collection instances are traversed and
-  joined too unless their source collection explicitly sets
-  `optimizeMeshes = false`. Generated and manual LODs are written on the
+  joined where possible; source collections can disable optimization, and
+  property-bearing nested instances may remain separate to preserve their QML
+  scope. Generated and manual LODs are written on the
   combined mesh using the normal LOD settings. Curve, Surface, and Font objects
   are evaluated to Mesh geometry before joining, and modifiers are always
   applied to the temporary optimized geometry even when **Apply Modifiers** is
@@ -191,6 +197,9 @@ parent QML. No forwarding bindings are added automatically.
   transform nodes preserve the complete pose without flattening the controlled
   subtree. Repeated preserved branches use distinct generated animation IDs;
   branches with authored `self.id` values use separate inline component scopes.
+  Inline boundaries retain the collection-instance property declarations and
+  values, so expressions such as `root.hoverText` still bind to the appropriate
+  instance. Nested instances with their own property scope remain separate.
   The same boolean property can be set on a mesh object. `true` starts a join
   for that mesh and its optimizable children even when its collection is not
   optimized. `false` interrupts an optimization inherited from a parent

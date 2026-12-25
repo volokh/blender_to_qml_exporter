@@ -18,7 +18,7 @@ from .shipmate.qt_step_sound import export_speaker
 from .shipmate.qt_property_animation import is_qml_property_animation
 from mathutils import Vector, Euler
 from pathlib import Path
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from idprop.types import IDPropertyArray, IDPropertyGroup
 import re
 import json
@@ -707,6 +707,7 @@ class BalsamExporter:
         self.root = Path(filepath).parent
         self.qml_path = Path(filepath)
         self.s = settings
+        self.optimize_meshes = bool(getattr(settings, "optimize_meshes", True))
         self.transform_precision = int(getattr(settings, "roundToPrecesion", roundToPrecesion))
         self.with_object_name = bool(getattr(
             settings, "with_object_name", True) if with_object_name is None else with_object_name)
@@ -734,6 +735,7 @@ class BalsamExporter:
         self._instance_authored_sources = {}
         self._object_property_sources = {}
         self._collection_instance_qml_schemas = {}
+        self._active_collection_qml_scopes = []
         self._written_collection_instance_components = set()
         self._active_collection_layers = False
         self._layered_collections = set()
@@ -801,6 +803,9 @@ class BalsamExporter:
         targeted_properties = {}
         for key, value in properties.items():
             if key.startswith('self.'):
+                continue
+            if not self.optimize_meshes and (key == 'optimizeMeshes'
+                                             or key.endswith('.optimizeMeshes')):
                 continue
             if key == 'Node.layers':
                 global_properties[key] = value
@@ -1369,7 +1374,7 @@ class BalsamExporter:
         # before writing meshes, materials, custom components or physics bodies.
         if obj.hide_render or (render_objects is not None and obj not in render_objects):
             return []
-        if (object_optimize_meshes(obj) is True
+        if (self.optimize_meshes and object_optimize_meshes(obj) is True
                 and obj not in self._optimizing_object_roots):
             self._optimizing_object_roots.add(obj)
             try:
@@ -1863,12 +1868,16 @@ class BalsamExporter:
                         with self._collection_layer_scope(
                                 obj.instance_collection,
                                 inherited=self._node_layers(obj) is not None):
-                            data_ = self.process_collection(
-                                obj.instance_collection, tabs=tabs_ + 1,
-                                instance_matrix=collection_matrix,
-                                export_parent_matrix=exported_world,
-                                reference_parent_matrix=reference_world,
-                                split_local_collections=True)
+                            self._active_collection_qml_scopes.append(component_qml_properties)
+                            try:
+                                data_ = self.process_collection(
+                                    obj.instance_collection, tabs=tabs_ + 1,
+                                    instance_matrix=collection_matrix,
+                                    export_parent_matrix=exported_world,
+                                    reference_parent_matrix=reference_world,
+                                    split_local_collections=True)
+                            finally:
+                                self._active_collection_qml_scopes.pop()
 
                     component_lines_ = [f'{I(tabs_)}Node {{',
                                         f'{I(tabs_ + 1)}id: root']
@@ -2002,6 +2011,12 @@ class BalsamExporter:
             return None
         source_objects = []
         boundaries = []
+
+        def has_instance_properties(instance):
+            with self._collection_instance_properties(instance) as (properties, _, _):
+                return bool(properties or self._collection_instance_qml_schemas.get(
+                    instance.instance_collection))
+
         def visit_collection(collection, prefix, object_mode=False):
             for child in collection.children:
                 if child.hide_render:
@@ -2018,7 +2033,7 @@ class BalsamExporter:
         def visit_instance_member(member, prefix):
             if member.instance_collection is not None:
                 if collection_optimize_meshes(
-                        member.instance_collection) is False:
+                        member.instance_collection) is False or has_instance_properties(member):
                     boundaries.append((member, prefix))
                     return True
                 member_matrix = (
@@ -2068,7 +2083,9 @@ class BalsamExporter:
                 return
             if current.instance_collection is not None:
                 if collection_optimize_meshes(
-                        current.instance_collection) is False:
+                        current.instance_collection) is False or has_instance_properties(current):
+                    if current is obj:
+                        return False
                     boundaries.append(current)
                     return True
                 visit_collection(
@@ -2105,7 +2122,7 @@ class BalsamExporter:
                     continue
                 if child.instance_collection is not None:
                     if collection_optimize_meshes(
-                            child.instance_collection) is False:
+                            child.instance_collection) is False or has_instance_properties(child):
                         boundaries.append(child)
                         continue
                     instance_matrix = (
@@ -2138,16 +2155,18 @@ class BalsamExporter:
         collection_boundaries = []
 
         def visit_collection(current, prefix=Matrix.Identity(4),
-                             instance_contents=False, preserve_roots=False):
+                             instance_contents=False, preserve_roots=False,
+                             instance_context=None):
             for child in current.children:
                 if child.hide_render:
                     continue
                 setting = collection_optimize_meshes(child)
                 if setting is False:
-                    collection_boundaries.append((child, prefix))
+                    collection_boundaries.append((child, prefix, instance_context))
                 else:
                     visit_collection(
-                        child, prefix, instance_contents, preserve_roots)
+                        child, prefix, instance_contents, preserve_roots,
+                        instance_context)
             for obj in current.objects:
                 detached_instance = (
                     obj.instance_collection is not None
@@ -2157,34 +2176,33 @@ class BalsamExporter:
                         or (obj.parent is not None and not detached_instance)):
                     continue
                 if obj.instance_collection is not None:
+                    if instance_context is not None:
+                        object_roots.append((obj, prefix, instance_context))
+                        continue
                     setting = collection_optimize_meshes(obj.instance_collection)
-                    if setting is False:
-                        instance_matrix = (
-                            prefix @ obj.matrix_world
-                            @ Matrix.Translation(
-                                -obj.instance_collection.instance_offset))
+                    instance_matrix = (
+                        prefix @ obj.matrix_world
+                        @ Matrix.Translation(-obj.instance_collection.instance_offset))
+                    with self._collection_instance_properties(obj) as (
+                            properties, _qml_value, _instance_properties):
                         visit_collection(
                             obj.instance_collection, instance_matrix, True,
-                            preserve_roots=True)
-                    else:
-                        instance_matrix = (
-                            prefix @ obj.matrix_world
-                            @ Matrix.Translation(
-                                -obj.instance_collection.instance_offset))
-                        visit_collection(
-                            obj.instance_collection, instance_matrix, True)
+                            preserve_roots=setting is False,
+                            instance_context=(
+                                obj if properties or self._collection_instance_qml_schemas.get(
+                                    obj.instance_collection) else None))
                     continue
                 if not instance_contents and obj not in render_objects:
                     continue
                 if preserve_roots:
-                    object_roots.append((obj, prefix))
+                    object_roots.append((obj, prefix, instance_context))
                     continue
                 if object_optimize_meshes(obj) is False:
-                    object_roots.append((obj, prefix))
+                    object_roots.append((obj, prefix, instance_context))
                     continue
                 plan = self._object_optimization_plan(obj)
                 if plan is None:
-                    object_roots.append((obj, prefix))
+                    object_roots.append((obj, prefix, instance_context))
                     continue
                 planned_sources, planned_boundaries = plan
                 mesh_objects.extend(
@@ -2197,9 +2215,9 @@ class BalsamExporter:
                     else:
                         boundary_prefix = prefix
                     if isinstance(boundary, bpy.types.Collection):
-                        collection_boundaries.append((boundary, boundary_prefix))
+                        collection_boundaries.append((boundary, boundary_prefix, instance_context))
                     else:
-                        object_boundaries.append((boundary, boundary_prefix))
+                        object_boundaries.append((boundary, boundary_prefix, instance_context))
 
         visit_collection(collection)
         return (mesh_objects, object_roots, object_boundaries,
@@ -2352,21 +2370,25 @@ class BalsamExporter:
 
             for obj in object_roots:
                 if isinstance(obj, tuple):
-                    obj, object_prefix = obj
+                    obj, object_prefix, object_context = obj
                 else:
                     object_prefix = Matrix.Identity(4)
+                    object_context = None
                 blocks.extend(self._optimized_boundary_qml(
                     obj, tabs, offset, object_prefix, instance_matrix,
-                    export_parent_matrix, reference_parent_matrix))
+                    export_parent_matrix, reference_parent_matrix,
+                    instance_context=object_context))
 
-            for boundary, boundary_prefix in object_boundaries:
+            for boundary, boundary_prefix, boundary_context in object_boundaries:
                 blocks.extend(self._optimized_boundary_qml(
                     boundary, tabs, offset, boundary_prefix, instance_matrix,
-                    export_parent_matrix, reference_parent_matrix))
+                    export_parent_matrix, reference_parent_matrix,
+                    instance_context=boundary_context))
 
-        for child, child_prefix in collection_boundaries:
+        for child, child_prefix, child_context in collection_boundaries:
             if (split_local_collections and child.library is None
-                    and child_prefix == Matrix.Identity(4)):
+                    and child_prefix == Matrix.Identity(4)
+                    and child_context is None):
                 component_type = self._build_collection_component(
                     child, offset=offset, instance_matrix=instance_matrix,
                     export_parent_matrix=export_parent_matrix,
@@ -2384,7 +2406,7 @@ class BalsamExporter:
             with self._collection_layer_scope(child):
                 child_lines = self._preserved_optimization_collection(
                     child, tabs + 1, offset, child_prefix, instance_matrix,
-                    export_parent_matrix, reference_parent_matrix)
+                    export_parent_matrix, reference_parent_matrix, child_context)
             node_lines = [
                 f'{"    " * tabs}Node {{',
                 *child_lines,
@@ -2475,7 +2497,8 @@ class BalsamExporter:
 
     def _optimized_boundary_qml(self, boundary, depth, offset, prefix,
                                 instance_matrix, export_parent_matrix,
-                                reference_parent_matrix, local=None):
+                                reference_parent_matrix, local=None,
+                                instance_context=None):
         prefix = prefix if prefix is not None else Matrix.Identity(4)
         if local is None:
             local = prefix @ boundary.matrix_world
@@ -2486,33 +2509,53 @@ class BalsamExporter:
         boundary_number = self._optimization_boundary_counter
         previous = self._optimization_id_suffix
         self._optimization_id_suffix = f'_opt{boundary_number}'
+        context = (self._collection_instance_properties(instance_context)
+                   if instance_context is not None else nullcontext(None))
         try:
-            scoped = any('self.id' in self._object_custom_properties(obj)
-                         for obj in (boundary, *boundary.children_recursive))
-            if scoped:
-                depth += 1
-            location, rotation, scale = qt_local.decompose()
-            reconstructed = Matrix.LocRotScale(location, rotation, scale)
-            if max(abs(qt_local[row][col] - reconstructed[row][col])
-                   for row in range(4) for col in range(4)) > 1e-5:
-                result = self._sheared_optimization_boundary_qml(
-                    boundary, depth, qt_local, instance_matrix,
-                    export_parent_matrix, reference_parent_matrix)
-            else:
-                result = self._obj_qml(
-                    boundary, d=depth, offset=offset,
-                    instance_matrix=instance_matrix,
-                    export_parent_matrix=export_parent_matrix,
-                    render_objects=None,
-                    reference_parent_matrix=reference_parent_matrix,
-                    local_world_override=local)
-            if scoped:
-                indent = '    ' * (depth - 1)
-                component = f'OptimizedBoundary{boundary_number}'
-                return [f'{indent}component {component}: Node {{',
-                        f'{indent}    layers: parent.layers',
-                        *result, f'{indent}}}', f'{indent}{component} {{}}']
-            return result
+            with context as instance_info:
+                scoped = (instance_info is not None
+                          or any('self.id' in self._object_custom_properties(obj)
+                                 for obj in (boundary, *boundary.children_recursive)))
+                if instance_info is not None:
+                    properties, qml_value, values = instance_info
+                    schema = self._collection_instance_qml_schemas.get(
+                        instance_context.instance_collection, properties)
+                    assignments = [(prop['qml_name'], qml_value(prop['value']))
+                                   for prop in values]
+                else:
+                    schema = (self._active_collection_qml_scopes[-1]
+                              if self._active_collection_qml_scopes else [])
+                    assignments = [(prop['qml_name'], f'root.{prop["qml_name"]}')
+                                   for prop in schema]
+                if scoped:
+                    depth += 1
+                location, rotation, scale = qt_local.decompose()
+                reconstructed = Matrix.LocRotScale(location, rotation, scale)
+                if max(abs(qt_local[row][col] - reconstructed[row][col])
+                       for row in range(4) for col in range(4)) > 1e-5:
+                    result = self._sheared_optimization_boundary_qml(
+                        boundary, depth, qt_local, instance_matrix,
+                        export_parent_matrix, reference_parent_matrix)
+                else:
+                    result = self._obj_qml(
+                        boundary, d=depth, offset=offset,
+                        instance_matrix=instance_matrix,
+                        export_parent_matrix=export_parent_matrix,
+                        render_objects=None,
+                        reference_parent_matrix=reference_parent_matrix,
+                        local_world_override=local)
+                if scoped:
+                    indent = '    ' * (depth - 1)
+                    component = f'OptimizedBoundary{boundary_number}'
+                    return [f'{indent}component {component}: Node {{',
+                            f'{indent}    id: root',
+                            *[f'{indent}    property {prop["qml_type"]} {prop["qml_name"]}'
+                              for prop in schema],
+                            f'{indent}    layers: parent.layers',
+                            *result, f'{indent}}}', f'{indent}{component} {{',
+                            *[f'{indent}    {name}: {value}' for name, value in assignments],
+                            f'{indent}}}']
+                return result
         finally:
             self._optimization_id_suffix = previous
 
@@ -2572,7 +2615,8 @@ class BalsamExporter:
     def _preserved_optimization_collection(self, collection, depth, offset,
                                             prefix, instance_matrix,
                                             export_parent_matrix,
-                                            reference_parent_matrix):
+                                            reference_parent_matrix,
+                                            instance_context=None):
         blocks = []
         for child in collection.children:
             if child.hide_render:
@@ -2580,7 +2624,7 @@ class BalsamExporter:
             with self._collection_layer_scope(child):
                 contents = self._preserved_optimization_collection(
                     child, depth + 1, offset, prefix, instance_matrix,
-                    export_parent_matrix, reference_parent_matrix)
+                    export_parent_matrix, reference_parent_matrix, instance_context)
             lines = [f'{"    " * depth}Node {{', *contents,
                      f'{"    " * depth}}}']
             blocks.extend(self._apply_collection_custom_properties(child, lines))
@@ -2588,7 +2632,8 @@ class BalsamExporter:
             if not obj.hide_render and obj.parent is None:
                 blocks.extend(self._optimized_boundary_qml(
                     obj, depth, offset, prefix, instance_matrix,
-                    export_parent_matrix, reference_parent_matrix))
+                    export_parent_matrix, reference_parent_matrix,
+                    instance_context=instance_context))
         return blocks
 
     def _collection_component_type(self, collection):
@@ -2697,7 +2742,7 @@ class BalsamExporter:
                            render_objects=None, reference_parent_matrix=None, split_local_collections=False):
         if render_objects is None:
             render_objects = renderable_collection_objects(collection)
-        if collection_optimize_meshes(collection) is True:
+        if self.optimize_meshes and collection_optimize_meshes(collection) is True:
             collection_offset = (qt_pos(collection.instance_offset)
                                  if self.s.convert_coords
                                  else tuple(collection.instance_offset))
@@ -2944,6 +2989,9 @@ class EXPORT_OT_qt_balsam(bpy.types.Operator):
     apply_modifiers: bpy.props.BoolProperty(
         name="Apply Modifiers", default=True,
         description="Apply mesh modifiers before exporting geometry")
+    optimize_meshes: bpy.props.BoolProperty(
+        name="Optimize Meshes", default=True,
+        description="Honor optimizeMeshes flags on objects and collections; disable to preserve individual models")
     export_tangents: bpy.props.BoolProperty(
         name="Tangents and Binormals", default=False,
         description="Export tangent and binormal vertex attributes for tangent-space materials")
@@ -3017,6 +3065,7 @@ class EXPORT_OT_qt_balsam(bpy.types.Operator):
         b2 = lo.box()
         b2.label(text="Mesh", icon='MESH_DATA')
         b2.prop(self, "apply_modifiers")
+        b2.prop(self, "optimize_meshes")
         b2.prop(self, "export_tangents")
         b2.prop(self, "manual_lods")
         b2.prop(self, "generate_lods")

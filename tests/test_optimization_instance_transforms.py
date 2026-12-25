@@ -154,7 +154,8 @@ with tempfile.TemporaryDirectory(prefix='optimization-instance-transforms-') as 
     assert qml.count('property var category: 1') == 2, qml
     ids = re.findall(r'^\s*id:\s*(\w+)', qml, re.MULTILINE)
     assert ids.count('separateTarget') == 2, (ids, qml)
-    generated_ids = [identifier for identifier in ids if identifier != 'separateTarget']
+    generated_ids = [identifier for identifier in ids
+                     if identifier not in ('separateTarget', 'root')]
     assert len(generated_ids) == len(set(generated_ids)), (ids, qml)
     targets = re.findall(r'^\s*target:\s*(node_\w+)', qml, re.MULTILINE)
     assert len(targets) == 4 and len(set(targets)) == 4, (targets, qml)
