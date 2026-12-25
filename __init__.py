@@ -1561,7 +1561,8 @@ class BalsamExporter:
                         obj.material_slots) else None
                     material_id_ = (self._ensure_flag_mat(mat, mesh_['cloth'], obj)
                                     if cloth else self._ensure_mat(mat, mirror_info))
-                    mat_ids_.append(material_id_ or 'DefaultMaterial')
+                    if material_id_:
+                        mat_ids_.append(material_id_)# or 'DefaultMaterial')
             else:
                 # Backward compatibility for cached metadata created before
                 # subset slot indices were recorded.
@@ -1647,8 +1648,8 @@ class BalsamExporter:
             if not obj.visible_shadow:
                 model_lines_.append(f"{I(model_indent + 1)}castsShadows: false")
 
-            # if obj.visible_raycast:
-            #    model_lines_.append(f"{I(model_indent+1)}pickable: true")
+            if obj.visible_raycast:
+                model_lines_.append(f"{I(model_indent+1)}pickable: true")
 
             # if hide_render_:
             model_lines_.append(
@@ -1706,6 +1707,7 @@ class BalsamExporter:
                 is_static_ = rigid_body_.type == 'PASSIVE'
                 self.uses_physics = True
                 lines = [f'{I(d)}StaticRigidBody {{' if is_static_ else f'{I(d)}DynamicRigidBody {{',
+                         f'{I(d + 1)}objectName: "{obj.name}"',
                          f'{I(d + 1)}position: Qt.vector3d{pos}',
                          f'{I(d + 1)}eulerRotation: Qt.vector3d{rot}',
                          f'{I(d + 1)}scale: Qt.vector3d{sc}']
@@ -2307,6 +2309,7 @@ class BalsamExporter:
             joined = join_sources(
                 source_objects, f'{collection.name}_Optimized')
             joined.name = collection.name
+            joined.visible_raycast = False
             joined.data.name = f'{collection.name}_OptimizedMesh'
             for key in list(joined.keys()):
                 del joined[key]
