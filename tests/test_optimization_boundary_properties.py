@@ -9,6 +9,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import bpy
+from mathutils import Matrix
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from optimization_transform_helpers import check_worlds
 
 root = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -89,6 +93,7 @@ with tempfile.TemporaryDirectory(prefix='optimization-boundary-properties-') as 
     inner.instance_type = 'COLLECTION'
     inner.instance_collection = linked
     inner['hoverText'] = 'root.outerCaption'
+    inner.location = (3, 5, 1)
     nested_source.objects.link(inner)
     nested_optimized = bpy.data.collections.new('NestedOptimized')
     nested_optimized['optimizeMeshes'] = True
@@ -98,6 +103,7 @@ with tempfile.TemporaryDirectory(prefix='optimization-boundary-properties-') as 
     outer.instance_type = 'COLLECTION'
     outer.instance_collection = nested_source
     outer['outerCaption'] = '"Nested"'
+    outer.location = (10, 4, 2)
     nested_optimized.objects.link(outer)
 
     reusable = bpy.data.collections.new('ReusableOptimized')
@@ -122,7 +128,8 @@ with tempfile.TemporaryDirectory(prefix='optimization-boundary-properties-') as 
     assert exporter.export() == {'FINISHED'}
     sources, boundaries = exporter._object_optimization_plan(object_root)
     assert any(obj == object_root for obj, _matrix in sources)
-    assert object_instance in boundaries, boundaries
+    assert any(obj.name == 'JoinableSwitch' for obj, _matrix in sources)
+    assert all(obj != object_instance for obj, _matrix, _context in boundaries)
     qml = (output / 'OptimizedSwitches.qml').read_text(encoding='utf-8')
     assert len(re.findall(r'component OptimizedBoundary\d+: Node \{\s*id: root', qml)) == 6, qml
     assert qml.count('property var hoverText') == 6, qml
@@ -137,13 +144,21 @@ with tempfile.TemporaryDirectory(prefix='optimization-boundary-properties-') as 
     assert {obj: dict(obj.items()) for obj in linked.all_objects} == originals
     object_qml = (output / 'ObjectLevelSwitches.qml').read_text(encoding='utf-8')
     assert 'hoverText: "Object"' in object_qml, object_qml
-    component_qml = (output / 'SwitchSource.qml').read_text(encoding='utf-8')
-    assert 'property var hoverText' in component_qml, component_qml
-    assert 'picker.hoverText: root.hoverText' in component_qml, component_qml
     nested_qml = (output / 'NestedOptimized.qml').read_text(encoding='utf-8')
+    nested_sources, _, nested_boundaries, _ = exporter._collection_optimization_plan(
+        nested_optimized, set(nested_optimized.all_objects))
+    assert any(obj.name == 'JoinableSwitch' for obj, _matrix in nested_sources)
+    assert all(obj != inner for obj, _matrix, _context in nested_boundaries)
     assert 'property var outerCaption' in nested_qml, nested_qml
     assert 'outerCaption: "Nested"' in nested_qml, nested_qml
     assert 'hoverText: root.outerCaption' in nested_qml, nested_qml
+    assert 'SwitchSource {' not in nested_qml, nested_qml
+    assert 'objectName: "JoinableSwitch"' not in nested_qml, nested_qml
+    linked_handle = linked.objects['SwitchHandle']
+    expected = (outer.matrix_world @ Matrix.Translation(-nested_source.instance_offset)
+                @ inner.matrix_world @ Matrix.Translation(-linked.instance_offset)
+                @ linked_handle.matrix_world)
+    check_worlds(nested_qml, 'SwitchHandle', [expected], addon.AXIS_FIX)
     reusable_qml = (output / 'ReusableOptimized.qml').read_text(encoding='utf-8')
     assert 'hoverText: root.hoverText' in reusable_qml, reusable_qml
 
@@ -193,6 +208,11 @@ TestCase {
         const scene = nestedComponent.createObject(null);
         verify(scene !== null);
         compare(controlValues(scene), "Nested,Nested");
+        for (const child of scene.children) {
+            if (child.outerCaption !== undefined)
+                child.outerCaption = "Changed";
+        }
+        compare(controlValues(scene), "Changed,Changed");
         scene.destroy();
     }
     function test_reusable() {

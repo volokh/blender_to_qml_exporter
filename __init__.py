@@ -18,7 +18,7 @@ from .shipmate.qt_step_sound import export_speaker
 from .shipmate.qt_property_animation import is_qml_property_animation
 from mathutils import Vector, Euler
 from pathlib import Path
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, ExitStack
 from idprop.types import IDPropertyArray, IDPropertyGroup
 import re
 import json
@@ -2008,61 +2008,54 @@ class BalsamExporter:
                 result.extend(self._mesh_branch_objects(child))
         return result
 
-    def _object_optimization_plan(self, obj):
+    def _object_optimization_plan(self, obj, instance_context=()):
         if obj.type not in MESH_EXPORT_OBJECT_TYPES | {'EMPTY'}:
             return None
         source_objects = []
         boundaries = []
 
-        def has_instance_properties(instance):
-            with self._collection_instance_properties(instance) as (properties, _, _):
-                return bool(properties or self._collection_instance_qml_schemas.get(
-                    instance.instance_collection))
-
-        def visit_collection(collection, prefix, object_mode=False):
+        def visit_collection(collection, prefix, context):
             for child in collection.children:
                 if child.hide_render:
                     continue
                 if collection_optimize_meshes(child) is False:
-                    boundaries.append((child, prefix))
+                    boundaries.append((child, prefix, context))
                     continue
-                visit_collection(child, prefix)
+                visit_collection(child, prefix, context)
             for member in collection.objects:
                 if member.hide_render or member.parent is not None:
                     continue
-                visit_instance_member(member, prefix)
+                visit_instance_member(member, prefix, context)
 
-        def visit_instance_member(member, prefix):
+        def visit_instance_member(member, prefix, context):
             if member.instance_collection is not None:
                 if collection_optimize_meshes(
-                        member.instance_collection) is False or has_instance_properties(member):
-                    boundaries.append((member, prefix))
+                        member.instance_collection) is False:
+                    boundaries.append((member, prefix, context))
                     return True
                 member_matrix = (
                     prefix @ member.matrix_world
                     @ Matrix.Translation(
                         -member.instance_collection.instance_offset))
-                visit_collection(member.instance_collection, member_matrix)
+                with self._collection_instance_properties(member):
+                    visit_collection(member.instance_collection, member_matrix,
+                                     context + (member,))
                 return True
             if member.type in MESH_EXPORT_OBJECT_TYPES | {'EMPTY'}:
                 setting = object_optimize_meshes(member)
                 if setting is False:
-                    boundaries.append((member, prefix))
+                    boundaries.append((member, prefix, context))
                     return True
-                planned = self._object_optimization_plan(member)
+                planned = self._object_optimization_plan(member, context)
                 if planned is None:
-                    boundaries.append((member, prefix))
+                    boundaries.append((member, prefix, context))
                     return True
                 member_sources, member_boundaries = planned
                 source_objects.extend(
                     (source, prefix @ world)
                     for source, world in member_sources)
-                for boundary in member_boundaries:
-                    if isinstance(boundary, tuple):
-                        boundary, child_prefix = boundary
-                        boundaries.append((boundary, prefix @ child_prefix))
-                    else:
-                        boundaries.append((boundary, prefix))
+                for boundary, child_prefix, child_context in member_boundaries:
+                    boundaries.append((boundary, prefix @ child_prefix, child_context))
                 return True
             return False
 
@@ -2076,25 +2069,24 @@ class BalsamExporter:
                         or cloth_modifier(current) is not None
                         or current.animation_data or properties)
 
-        def visit(current):
+        def visit(current, context):
             if current.hide_render:
                 return
             setting = object_optimize_meshes(current)
             if current is not obj and setting is False:
-                boundaries.append(current)
+                boundaries.append((current, Matrix.Identity(4), context))
                 return
             if current.instance_collection is not None:
                 if collection_optimize_meshes(
-                        current.instance_collection) is False or has_instance_properties(current):
-                    if current is obj:
-                        return False
-                    boundaries.append(current)
+                        current.instance_collection) is False:
+                    boundaries.append((current, Matrix.Identity(4), context))
                     return True
-                visit_collection(
-                    current.instance_collection,
-                    current.matrix_world @ Matrix.Translation(
-                        -current.instance_collection.instance_offset),
-                    object_mode=True)
+                with self._collection_instance_properties(current):
+                    visit_collection(
+                        current.instance_collection,
+                        current.matrix_world @ Matrix.Translation(
+                            -current.instance_collection.instance_offset),
+                        context + (current,))
                 return True
             if current.type == 'EMPTY':
                 properties = dict(self._object_custom_properties(current))
@@ -2103,12 +2095,12 @@ class BalsamExporter:
                 if properties or current.animation_data:
                     if current is obj:
                         return False
-                    boundaries.append(current)
+                    boundaries.append((current, Matrix.Identity(4), context))
                     return True
             if current.type != 'EMPTY' and not current_can_join(current):
                 if current is obj:
                     return False
-                boundaries.append(current)
+                boundaries.append((current, Matrix.Identity(4), context))
                 return True
             if current.type in MESH_EXPORT_OBJECT_TYPES:
                 protected_children = [
@@ -2117,36 +2109,37 @@ class BalsamExporter:
                     and (child.type not in MESH_EXPORT_OBJECT_TYPES
                          and child.instance_collection is None)]
                 if protected_children:
-                    boundaries.append(current)
+                    boundaries.append((current, Matrix.Identity(4), context))
                     return True
             for child in current.children:
                 if child.hide_render:
                     continue
                 if child.instance_collection is not None:
                     if collection_optimize_meshes(
-                            child.instance_collection) is False or has_instance_properties(child):
-                        boundaries.append(child)
+                            child.instance_collection) is False:
+                        boundaries.append((child, Matrix.Identity(4), context))
                         continue
                     instance_matrix = (
                         child.matrix_world
                         @ Matrix.Translation(
                             -child.instance_collection.instance_offset))
-                    visit_collection(
-                        child.instance_collection, instance_matrix,
-                        object_mode=True)
+                    with self._collection_instance_properties(child):
+                        visit_collection(
+                            child.instance_collection, instance_matrix,
+                            context + (child,))
                     continue
                 if child.type in MESH_EXPORT_OBJECT_TYPES:
-                    result = visit(child)
+                    result = visit(child, context)
                     if result is False:
                         return False
                 else:
-                    visit(child)
+                    visit(child, context)
             if current.type in MESH_EXPORT_OBJECT_TYPES:
                 source_objects.append(
                     (current, current.matrix_world.copy()))
             return True
 
-        if visit(obj) is False:
+        if visit(obj, instance_context) is False:
             return None
         return source_objects, boundaries
 
@@ -2158,7 +2151,7 @@ class BalsamExporter:
 
         def visit_collection(current, prefix=Matrix.Identity(4),
                              instance_contents=False, preserve_roots=False,
-                             instance_context=None):
+                             instance_context=()):
             for child in current.children:
                 if child.hide_render:
                     continue
@@ -2178,21 +2171,15 @@ class BalsamExporter:
                         or (obj.parent is not None and not detached_instance)):
                     continue
                 if obj.instance_collection is not None:
-                    if instance_context is not None:
-                        object_roots.append((obj, prefix, instance_context))
-                        continue
                     setting = collection_optimize_meshes(obj.instance_collection)
                     instance_matrix = (
                         prefix @ obj.matrix_world
                         @ Matrix.Translation(-obj.instance_collection.instance_offset))
-                    with self._collection_instance_properties(obj) as (
-                            properties, _qml_value, _instance_properties):
+                    with self._collection_instance_properties(obj):
                         visit_collection(
                             obj.instance_collection, instance_matrix, True,
                             preserve_roots=setting is False,
-                            instance_context=(
-                                obj if properties or self._collection_instance_qml_schemas.get(
-                                    obj.instance_collection) else None))
+                            instance_context=instance_context + (obj,))
                     continue
                 if not instance_contents and obj not in render_objects:
                     continue
@@ -2202,7 +2189,7 @@ class BalsamExporter:
                 if object_optimize_meshes(obj) is False:
                     object_roots.append((obj, prefix, instance_context))
                     continue
-                plan = self._object_optimization_plan(obj)
+                plan = self._object_optimization_plan(obj, instance_context)
                 if plan is None:
                     object_roots.append((obj, prefix, instance_context))
                     continue
@@ -2210,16 +2197,12 @@ class BalsamExporter:
                 mesh_objects.extend(
                     (source, prefix @ world)
                     for source, world in planned_sources)
-                for boundary in planned_boundaries:
-                    if isinstance(boundary, tuple):
-                        boundary, boundary_prefix = boundary
-                        boundary_prefix = prefix @ boundary_prefix
-                    else:
-                        boundary_prefix = prefix
+                for boundary, boundary_prefix, boundary_context in planned_boundaries:
+                    boundary_prefix = prefix @ boundary_prefix
                     if isinstance(boundary, bpy.types.Collection):
-                        collection_boundaries.append((boundary, boundary_prefix, instance_context))
+                        collection_boundaries.append((boundary, boundary_prefix, boundary_context))
                     else:
-                        object_boundaries.append((boundary, boundary_prefix, instance_context))
+                        object_boundaries.append((boundary, boundary_prefix, boundary_context))
 
         visit_collection(collection)
         return (mesh_objects, object_roots, object_boundaries,
@@ -2371,12 +2354,7 @@ class BalsamExporter:
                         render_objects=None,
                         reference_parent_matrix=reference_parent_matrix))
 
-            for obj in object_roots:
-                if isinstance(obj, tuple):
-                    obj, object_prefix, object_context = obj
-                else:
-                    object_prefix = Matrix.Identity(4)
-                    object_context = None
+            for obj, object_prefix, object_context in object_roots:
                 blocks.extend(self._optimized_boundary_qml(
                     obj, tabs, offset, object_prefix, instance_matrix,
                     export_parent_matrix, reference_parent_matrix,
@@ -2391,7 +2369,7 @@ class BalsamExporter:
         for child, child_prefix, child_context in collection_boundaries:
             if (split_local_collections and child.library is None
                     and child_prefix == Matrix.Identity(4)
-                    and child_context is None):
+                    and not child_context):
                 component_type = self._build_collection_component(
                     child, offset=offset, instance_matrix=instance_matrix,
                     export_parent_matrix=export_parent_matrix,
@@ -2432,8 +2410,8 @@ class BalsamExporter:
         if plan is None:
             return None
         source_objects, boundaries = plan
-        if any(isinstance(boundary[0] if isinstance(boundary, tuple) else boundary,
-                          bpy.types.Collection) for boundary in boundaries):
+        if any(isinstance(boundary, bpy.types.Collection)
+               for boundary, _prefix, _context in boundaries):
             return None
         joined_sources = [
             (source, obj.parent.matrix_world.inverted() @ world
@@ -2481,11 +2459,7 @@ class BalsamExporter:
         if boundaries and blocks:
             lines = blocks[0].splitlines()
             closing = lines.pop()
-            for boundary in boundaries:
-                if isinstance(boundary, tuple):
-                    boundary, boundary_prefix = boundary
-                else:
-                    boundary_prefix = None
+            for boundary, boundary_prefix, boundary_context in boundaries:
                 boundary_local = (
                     joined_world.inverted()
                     @ (boundary_prefix or Matrix.Identity(4))
@@ -2493,7 +2467,8 @@ class BalsamExporter:
                 lines.extend("\n".join(self._optimized_boundary_qml(
                     boundary, d + 1, (0, 0, 0), boundary_prefix,
                     instance_matrix, joined_export_world,
-                    joined_reference_world, boundary_local)).splitlines())
+                    joined_reference_world, boundary_local,
+                    instance_context=boundary_context)).splitlines())
             lines.append(closing)
             blocks = ["\n".join(lines)]
         return blocks
@@ -2501,7 +2476,7 @@ class BalsamExporter:
     def _optimized_boundary_qml(self, boundary, depth, offset, prefix,
                                 instance_matrix, export_parent_matrix,
                                 reference_parent_matrix, local=None,
-                                instance_context=None):
+                                instance_context=()):
         prefix = prefix if prefix is not None else Matrix.Identity(4)
         if local is None:
             local = prefix @ boundary.matrix_world
@@ -2512,25 +2487,27 @@ class BalsamExporter:
         boundary_number = self._optimization_boundary_counter
         previous = self._optimization_id_suffix
         self._optimization_id_suffix = f'_opt{boundary_number}'
-        context = (self._collection_instance_properties(instance_context)
-                   if instance_context is not None else nullcontext(None))
         try:
-            with context as instance_info:
-                scoped = (instance_info is not None
-                          or any('self.id' in self._object_custom_properties(obj)
-                                 for obj in (boundary, *boundary.children_recursive)))
-                if instance_info is not None:
-                    properties, qml_value, values = instance_info
+            with ExitStack() as stack:
+                scopes = []
+                for instance in instance_context:
+                    properties, qml_value, values = stack.enter_context(
+                        self._collection_instance_properties(instance))
                     schema = self._collection_instance_qml_schemas.get(
-                        instance_context.instance_collection, properties)
+                        instance.instance_collection, properties)
                     assignments = [(prop['qml_name'], qml_value(prop['value']))
                                    for prop in values]
-                else:
+                    if schema:
+                        scopes.append((schema, assignments))
+                if not scopes and any(
+                        'self.id' in self._object_custom_properties(obj)
+                        for obj in (boundary, *boundary.children_recursive)):
                     schema = (self._active_collection_qml_scopes[-1]
                               if self._active_collection_qml_scopes else [])
                     assignments = [(prop['qml_name'], f'root.{prop["qml_name"]}')
                                    for prop in schema]
-                if scoped:
+                    scopes.append((schema, assignments))
+                if scopes:
                     depth += 1
                 location, rotation, scale = qt_local.decompose()
                 reconstructed = Matrix.LocRotScale(location, rotation, scale)
@@ -2547,18 +2524,26 @@ class BalsamExporter:
                         render_objects=None,
                         reference_parent_matrix=reference_parent_matrix,
                         local_world_override=local)
-                if scoped:
+                definitions = []
+                # Inline component definitions must be siblings in QML.
+                for index in reversed(range(len(scopes))):
+                    schema, assignments = scopes[index]
                     indent = '    ' * (depth - 1)
                     component = f'OptimizedBoundary{boundary_number}'
-                    return [f'{indent}component {component}: Node {{',
+                    if index:
+                        component += f'Scope{index}'
+                    definitions.extend([f'{indent}component {component}: Node {{',
                             f'{indent}    id: root',
                             *[f'{indent}    property {prop["qml_type"]} {prop["qml_name"]}'
                               for prop in schema],
                             f'{indent}    layers: parent.layers',
-                            *result, f'{indent}}}', f'{indent}{component} {{',
-                            *[f'{indent}    {name}: {value}' for name, value in assignments],
-                            f'{indent}}}']
-                return result
+                            *result, f'{indent}}}'])
+                    invocation_indent = indent if index == 0 else indent + '    '
+                    result = [f'{invocation_indent}{component} {{',
+                              *[f'{invocation_indent}    {name}: {value}'
+                                for name, value in assignments],
+                              f'{invocation_indent}}}']
+                return definitions + result
         finally:
             self._optimization_id_suffix = previous
 
@@ -2619,7 +2604,7 @@ class BalsamExporter:
                                             prefix, instance_matrix,
                                             export_parent_matrix,
                                             reference_parent_matrix,
-                                            instance_context=None):
+                                            instance_context=()):
         blocks = []
         for child in collection.children:
             if child.hide_render:

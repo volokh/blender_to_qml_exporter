@@ -180,9 +180,8 @@ parent QML. No forwarding bindings are added automatically.
   `optimizeMeshes = false` stops optimization for that branch; branches
   containing controls, rigid bodies, cloth, lights, sounds, or animations remain
   separate to preserve their hierarchy. Collection instances are traversed and
-  joined where possible; source collections can disable optimization, and
-  property-bearing nested instances may remain separate to preserve their QML
-  scope. Generated and manual LODs are written on the
+  joined where possible; source collections can disable optimization.
+  Generated and manual LODs are written on the
   combined mesh using the normal LOD settings. Curve, Surface, and Font objects
   are evaluated to Mesh geometry before joining, and modifiers are always
   applied to the temporary optimized geometry even when **Apply Modifiers** is
@@ -199,7 +198,7 @@ parent QML. No forwarding bindings are added automatically.
   branches with authored `self.id` values use separate inline component scopes.
   Inline boundaries retain the collection-instance property declarations and
   values, so expressions such as `root.hoverText` still bind to the appropriate
-  instance. Nested instances with their own property scope remain separate.
+  instance, including nested collection-instance scopes.
   The same boolean property can be set on a mesh object. `true` starts a join
   for that mesh and its optimizable children even when its collection is not
   optimized. `false` interrupts an optimization inherited from a parent
