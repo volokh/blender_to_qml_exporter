@@ -81,6 +81,12 @@ def is_qml_property_animation(obj):
     return obj.type == 'EMPTY' and obj.get('qml_type', '') == 'Qml.PropertyAnimation'
 
 
+def get_target(obj, parent_id):
+    result_ = obj.get('self.target', parent_id)
+    if result_ is None or len(result_) == 0:
+        raise ValueError(f"Cannot export animation {obj!r}: target must not be None")
+    return result_
+
 def get_easing_type(obj):
     value = str(obj.get('easing.type', 'Linear')).removeprefix('Easing.')
     return EASING_TYPES.index(value) if value in EASING_TYPES else 0
@@ -126,17 +132,13 @@ def export_qml_property_animation(obj, context: ShipmateExportContext):
     """Expression strings are QML code; only property-name strings are quoted."""
 
     nid, depth, parent_id = context.node_id, context.depth, context.parent_id
-    if parent_id is None:
-        raise ValueError(f"Cannot export animation {
-                         nid!r}: parent_id must not be None")
-
     indent = '    ' * depth
     child = indent + '    '
     lines = [indent + 'LM.PropertyAnimation {',
              # f'{child}id: {nid}',
              # Animation has no built-in parent property. Supply its actual Blender parent.
              # f'{child}readonly property QtObject parent: ' + target_id,
-             f'{child}target: {parent_id}']
+             f'{child}target: {get_target(obj, parent_id)}']
     for name in ('property', 'properties'):
         value = str(obj.get(name, DEFAULTS[name]))
         if value:

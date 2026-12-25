@@ -1290,7 +1290,7 @@ class BalsamExporter:
         if root_type is not None:
             qml_root_type = root_type.group(1)
             node_layers = self._node_layers(obj)
-            if (qml_root_type in {'Node', 'Model'} or
+            if (qml_root_type in {'Node', 'Model', 'LM.CompartmentTrigger'} or
                     (qml_root_type in {'StaticRigidBody', 'DynamicRigidBody', 'TriggerBody'}
                      and node_layers == 'parent.layers') or is_collection_instance):
                 if node_layers is not None:
