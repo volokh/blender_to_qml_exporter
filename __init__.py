@@ -1991,7 +1991,7 @@ class BalsamExporter:
         boundaries = []
         root_world = obj.matrix_world.copy()
 
-        def visit_collection(collection, prefix):
+        def visit_collection(collection, prefix, object_mode=False):
             for child in collection.children:
                 if child.hide_render:
                     continue
@@ -2058,7 +2058,8 @@ class BalsamExporter:
                 visit_collection(
                     current.instance_collection,
                     current.matrix_world @ Matrix.Translation(
-                        -current.instance_collection.instance_offset))
+                        -current.instance_collection.instance_offset),
+                    object_mode=True)
                 return True
             if current.type != 'EMPTY' and not current_can_join(current):
                 if current is obj:
@@ -2087,7 +2088,8 @@ class BalsamExporter:
                         @ Matrix.Translation(
                             -child.instance_collection.instance_offset))
                     visit_collection(
-                        child.instance_collection, instance_matrix)
+                        child.instance_collection, instance_matrix,
+                        object_mode=True)
                     continue
                 if child.type in MESH_EXPORT_OBJECT_TYPES:
                     result = visit(child)
@@ -2338,9 +2340,13 @@ class BalsamExporter:
                 joined_lines = blocks[0].splitlines()
                 closing = joined_lines.pop()
                 for boundary in object_boundaries:
+                    if isinstance(boundary, tuple):
+                        boundary, boundary_prefix = boundary
+                    else:
+                        boundary_prefix = instance_matrix
                     joined_lines.extend("\n".join(self._obj_qml(
                         boundary, d=tabs + 1, offset=offset,
-                        instance_matrix=instance_matrix,
+                        instance_matrix=boundary_prefix,
                         export_parent_matrix=export_parent_matrix,
                         render_objects=None,
                         reference_parent_matrix=reference_parent_matrix
@@ -2349,9 +2355,13 @@ class BalsamExporter:
                 blocks[0] = "\n".join(joined_lines)
             elif object_boundaries:
                 for boundary in object_boundaries:
+                    if isinstance(boundary, tuple):
+                        boundary, boundary_prefix = boundary
+                    else:
+                        boundary_prefix = instance_matrix
                     blocks.extend(self._obj_qml(
                         boundary, d=tabs, offset=offset,
-                        instance_matrix=instance_matrix,
+                        instance_matrix=boundary_prefix,
                         export_parent_matrix=export_parent_matrix,
                         render_objects=None,
                         reference_parent_matrix=reference_parent_matrix))
@@ -2429,11 +2439,15 @@ class BalsamExporter:
             lines = blocks[0].splitlines()
             closing = lines.pop()
             for boundary in boundaries:
+                if isinstance(boundary, tuple):
+                    boundary, boundary_prefix = boundary
+                else:
+                    boundary_prefix = instance_matrix
                 lines.extend("\n".join(self._obj_qml(
                     boundary, d=d + 1, offset=offset,
-                    instance_matrix=instance_matrix,
+                    instance_matrix=boundary_prefix,
                     export_parent_matrix=export_parent_matrix,
-                    render_objects=render_objects,
+                    render_objects=None,
                     reference_parent_matrix=reference_parent_matrix
                 )).splitlines())
             lines.append(closing)

@@ -482,4 +482,37 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'objectName: "InstancedProtectedParent"' in protected_component
     assert 'LM.PropertyAnimation {' in protected_component
 
+    mixed_source = bpy.data.collections.new(
+        'ObjectStartedLinkedSource')
+    mixed_joinable = mesh('ObjectStartedJoinable', 60, material)
+    mixed_plain = mesh('ObjectStartedPlain', 62, material)
+    mixed_animated = mesh('ObjectStartedAnimated', 64, material)
+    mixed_animated.parent = mixed_plain
+    mixed_anim = bpy.data.objects.new('ObjectStartedAnimation', None)
+    mixed_anim['qml_type'] = 'Qml.PropertyAnimation'
+    mixed_anim['property'] = 'eulerRotation'
+    mixed_anim.parent = mixed_animated
+    for item in (mixed_joinable, mixed_plain, mixed_animated, mixed_anim):
+        mixed_source.objects.link(item)
+
+    local_object_root = mesh('ObjectStartedRoot', 58, material)
+    local_object_root['optimizeMeshes'] = True
+    local_link = bpy.data.objects.new('ObjectStartedLink', None)
+    local_link.instance_type = 'COLLECTION'
+    local_link.instance_collection = mixed_source
+    local_link.parent = local_object_root
+    optimized.objects.link(local_object_root)
+    optimized.objects.link(local_link)
+    bpy.context.view_layer.update()
+    mixed_exporter = addon.BalsamExporter(
+        str(output / 'ObjectStartedLinked.qml'), settings)
+    mixed_exporter.export()
+    mixed_component = (
+        output / 'OptimizedCollection.qml').read_text(
+            encoding='utf-8')
+    assert 'objectName: "ObjectStartedJoinable"' not in mixed_component, mixed_component
+    assert 'objectName: "ObjectStartedPlain"' not in mixed_component
+    assert 'objectName: "ObjectStartedAnimated"' in mixed_component
+    assert 'LM.PropertyAnimation {' in mixed_component
+
 print('COLLECTION_MESH_OPTIMIZATION_TESTS_OK')
