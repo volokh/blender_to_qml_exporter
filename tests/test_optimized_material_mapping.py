@@ -59,8 +59,13 @@ with tempfile.TemporaryDirectory(prefix='optimized-material-mapping-') as tmp:
     empty_override.location.x = 50
     empty_override.material_slots[0].link = 'OBJECT'
     empty_override.material_slots[0].material = None
-    for obj in (first, missing, second, shared, empty_override):
+    for obj in (first, second, shared):
         collection.objects.link(obj)
+    pick_collection = bpy.data.collections.new('PickOnly')
+    pick_collection['optimizeMeshes'] = True
+    bpy.context.scene.collection.children.link(pick_collection)
+    for obj in (missing, empty_override):
+        pick_collection.objects.link(obj)
     object_collection = bpy.data.collections.new('ObjectLevelMaterialMapping')
     bpy.context.scene.collection.children.link(object_collection)
     object_root = triangle('MaterialRoot', 200, material_a)
@@ -108,8 +113,12 @@ with tempfile.TemporaryDirectory(prefix='optimized-material-mapping-') as tmp:
     actual = {materials[index]: (round(subset['boundsMin'][0]),
                                  round(subset['boundsMax'][0]))
               for index, subset in enumerate(subsets)}
-    assert actual == {'mat_MappingA': (0, 41), '_qt_balsam_default_material': (10, 51),
+    assert actual == {'mat_MappingA': (0, 41),
                       'mat_MappingB': (20, 21), 'mat_MappingC': (30, 31)}, actual
+    assert 'DefaultMaterial' not in qml and '_qt_balsam_default_material' not in qml
+    pick_qml = (output / 'PickOnly.qml').read_text()
+    assert 'materials: [' not in pick_qml
+    assert 'DefaultMaterial' not in pick_qml
 
     importer = sys.modules[spec.name + '.qt_mesh_importer']
     qt_mesh = importer.read_qt_mesh_file(
@@ -123,9 +132,8 @@ with tempfile.TemporaryDirectory(prefix='optimized-material-mapping-') as tmp:
             xs = [importer._read_vertex_attribute(qt_mesh, position, vertex)[0]
                   for vertex in subset_indices[offset:offset + 3]]
             triangles[round(min(xs))] = materials[index]
-    assert triangles == {0: 'mat_MappingA', 10: '_qt_balsam_default_material',
-                         20: 'mat_MappingB', 30: 'mat_MappingC',
-                         40: 'mat_MappingA', 50: '_qt_balsam_default_material'}, triangles
+    assert triangles == {0: 'mat_MappingA', 20: 'mat_MappingB',
+                         30: 'mat_MappingC', 40: 'mat_MappingA'}, triangles
 
     object_qml = (output / 'ObjectLevelMaterialMapping.qml').read_text()
     object_materials = re.search(r'materials: \[ (.*?) \]', object_qml).group(1).split(', ')
@@ -152,13 +160,22 @@ import QtTest
 TestCase {
     name: "OptimizedMaterials"
     Component { id: component; MaterialMapping {} }
+    Component { id: pickComponent; PickOnly {} }
     function test_materials() {
         const scene = component.createObject(null);
         verify(scene !== null);
-        const model = scene.children.find(child => child.source !== undefined);
+        const model = scene.children.find(child => child.objectName === "MaterialMapping");
         verify(model !== undefined);
-        compare(model.materials.length, 4);
+        compare(model.materials.length, 3);
         verify(model.materials[1] !== null);
+        scene.destroy();
+    }
+    function test_pick_only() {
+        const scene = pickComponent.createObject(null);
+        verify(scene !== null);
+        const model = scene.children.find(child => child.objectName === "PickOnly");
+        verify(model !== undefined);
+        compare(model.materials.length, 0);
         scene.destroy();
     }
 }
@@ -220,9 +237,8 @@ TestCase {
                       for vertex in subset_indices[offset:offset + 3]]
                 lod_triangles[round(min(xs))] = lod_materials[index]
         assert lod_triangles == {
-            100: 'mat_MappingA', 110: '_qt_balsam_default_material',
-            120: 'mat_MappingB', 30: 'mat_MappingC',
-            50: '_qt_balsam_default_material'}, lod_triangles
+            100: 'mat_MappingA', 120: 'mat_MappingB',
+            30: 'mat_MappingC'}, lod_triangles
     finally:
         settings.manual_lods = False
         addon.lod_settings_unregister()

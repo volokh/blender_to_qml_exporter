@@ -188,8 +188,10 @@ parent QML. No forwarding bindings are added automatically.
   disabled for ordinary exports. Material subsets are remapped globally before
   joining: the same material always uses one subset index, object-linked
   overrides are retained, unused slots are removed, and subset order follows
-  first use across the optimized sources. Empty material slots retain their
-  subset position using a default material when mixed with assigned materials.
+  first use across the optimized sources. A joined mesh with no materials is
+  exported without materials. Qt cannot express a missing material alongside
+  assigned materials in one Model; such meshes produce a warning and their
+  material-free faces should be separated before optimization.
   Optimized manual LODs use the corresponding source object's LOD0 material
   slots, so their subset indices stay aligned with the base mesh.
   Rotation and non-uniform scale from every optimized object are baked into the

@@ -986,15 +986,6 @@ class BalsamExporter:
 
         return material_id_
 
-    def _ensure_default_mat(self):
-        material_id = '_qt_balsam_default_material'
-        if self._active_collection_materials:
-            self._active_collection_materials[-1].add(material_id)
-        if material_id not in self.exp_materials:
-            self.exp_materials[material_id] = (
-                material_id, f'DefaultMaterial {{\n    id: {material_id}\n}}')
-        return material_id
-
     def _ensure_flag_mat(self, mat, profile, obj):
         base_id = self._ensure_mat(mat)
         if not base_id:
@@ -1573,8 +1564,12 @@ class BalsamExporter:
                     mat_ids_.append(material_id_)
                 if any(mat_ids_):
                     if None in mat_ids_:
-                        default_material = self._ensure_default_mat()
-                        mat_ids_ = [material or default_material for material in mat_ids_]
+                        self.s.report({'WARNING'},
+                            f"'{obj.name}': mesh has both material-assigned and "
+                            "material-free subsets; Qt cannot preserve their material "
+                            "indices in one Model. Separate the material-free faces "
+                            "to avoid rendering them or assigning incorrect materials.")
+                        mat_ids_ = [material for material in mat_ids_ if material]
                 else:
                     mat_ids_ = []
             else:

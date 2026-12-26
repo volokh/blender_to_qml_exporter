@@ -232,7 +232,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert component.count('layers: parent.layers') >= 2
     assert re.search(
         r'materials: \[\s*mat_OptimizedMaterial\s*,'
-        r'\s*mat_OptimizedMaterial2\s*,\s*_qt_balsam_default_material\s*\]',
+        r'\s*mat_OptimizedMaterial2\s*\]',
         component), component
     assert 'objectName: "ModifierCollection"' in modifier_component
     assert not list(output.joinpath('meshes').glob('OptimizedCurve*.mesh'))
