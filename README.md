@@ -186,8 +186,12 @@ parent QML. No forwarding bindings are added automatically.
   are evaluated to Mesh geometry before joining, and modifiers are always
   applied to the temporary optimized geometry even when **Apply Modifiers** is
   disabled for ordinary exports. Material subsets are remapped globally before
-  joining: the same material always uses one subset index, unused slots are
-  removed, and subset order follows first use across the optimized sources.
+  joining: the same material always uses one subset index, object-linked
+  overrides are retained, unused slots are removed, and subset order follows
+  first use across the optimized sources. Empty material slots retain their
+  subset position using a default material when mixed with assigned materials.
+  Optimized manual LODs use the corresponding source object's LOD0 material
+  slots, so their subset indices stay aligned with the base mesh.
   Rotation and non-uniform scale from every optimized object are baked into the
   temporary mesh before joining, so the resulting Model uses a common identity
   scale and child transforms cannot be distorted by the join's active object.

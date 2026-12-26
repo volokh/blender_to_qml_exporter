@@ -986,6 +986,15 @@ class BalsamExporter:
 
         return material_id_
 
+    def _ensure_default_mat(self):
+        material_id = '_qt_balsam_default_material'
+        if self._active_collection_materials:
+            self._active_collection_materials[-1].add(material_id)
+        if material_id not in self.exp_materials:
+            self.exp_materials[material_id] = (
+                material_id, f'DefaultMaterial {{\n    id: {material_id}\n}}')
+        return material_id
+
     def _ensure_flag_mat(self, mat, profile, obj):
         base_id = self._ensure_mat(mat)
         if not base_id:
@@ -1561,8 +1570,13 @@ class BalsamExporter:
                         obj.material_slots) else None
                     material_id_ = (self._ensure_flag_mat(mat, mesh_['cloth'], obj)
                                     if cloth else self._ensure_mat(mat, mirror_info))
-                    if material_id_:
-                        mat_ids_.append(material_id_)# or 'DefaultMaterial')
+                    mat_ids_.append(material_id_)
+                if any(mat_ids_):
+                    if None in mat_ids_:
+                        default_material = self._ensure_default_mat()
+                        mat_ids_ = [material or default_material for material in mat_ids_]
+                else:
+                    mat_ids_ = []
             else:
                 # Backward compatibility for cached metadata created before
                 # subset slot indices were recorded.
@@ -2217,6 +2231,9 @@ class BalsamExporter:
         created_names = []
         created_meshes = []
         joined_objects = []
+        material_indices = {}
+        joined_materials = []
+        source_materials = {}
 
         def normalize_uv_layers(mesh):
             layers = list(mesh.uv_layers)
@@ -2239,6 +2256,36 @@ class BalsamExporter:
             evaluated_mesh = evaluated.to_mesh()
             mesh = evaluated_mesh.copy()
             evaluated.to_mesh_clear()
+            materials = list(mesh.materials)
+            # Evaluated mesh data alone does not preserve object-linked overrides.
+            source_slots = source.material_slots
+            for index in range(min(len(materials), len(source_slots))):
+                if source_slots[index].link == 'OBJECT':
+                    materials[index] = source_slots[index].material
+            polygon_indices = []
+            for polygon in mesh.polygons:
+                index = polygon.material_index
+                if base_source is not None and base_source != source:
+                    # Manual LOD slots correspond to their source's LOD0 slots.
+                    base_materials = source_materials[base_source]
+                    if index in base_materials:
+                        material = base_materials[index]
+                    elif index < len(base_source.material_slots):
+                        material = base_source.material_slots[index].material
+                    else:
+                        material = materials[index] if index < len(materials) else None
+                else:
+                    material = materials[index] if index < len(materials) else None
+                    source_materials.setdefault(source, {})[index] = material
+                if material not in material_indices:
+                    material_indices[material] = len(joined_materials)
+                    joined_materials.append(material)
+                polygon_indices.append(material_indices[material])
+            mesh.materials.clear()
+            for material in joined_materials:
+                mesh.materials.append(material)
+            for polygon, index in zip(mesh.polygons, polygon_indices):
+                polygon.material_index = index
             mesh.name = f'{source.data.name}_Optimized'
             linear_matrix = world_matrix.to_3x3().to_4x4()
             mesh.transform(linear_matrix)
@@ -2250,33 +2297,14 @@ class BalsamExporter:
             created_names.append(copy.name)
             return copy
 
-        def compact_material_slots(mesh):
-            materials = list(mesh.materials)
-            remap = {}
-            compact = []
-            for polygon in mesh.polygons:
-                material = (
-                    materials[polygon.material_index]
-                    if polygon.material_index < len(materials) else None)
-                if material not in remap:
-                    remap[material] = len(compact)
-                    compact.append(material)
-            polygon_indices = [
-                remap[materials[polygon.material_index]
-                      if polygon.material_index < len(materials) else None]
-                for polygon in mesh.polygons
-            ]
-            mesh.materials.clear()
-            for material in compact:
-                mesh.materials.append(material)
-            for polygon, index in zip(mesh.polygons, polygon_indices):
-                polygon.material_index = index
-
         def join_sources(sources, name):
             copies = [evaluated_copy(
                 item, f'__qt_optimize_{item[0].name}',
                 item[2] if len(item) > 2 else None)
                 for item in sources]
+            for copy in copies:
+                for material in joined_materials[len(copy.data.materials):]:
+                    copy.data.materials.append(material)
             bpy.ops.object.select_all(action='DESELECT')
             for copy in copies:
                 copy.select_set(True)
@@ -2284,7 +2312,6 @@ class BalsamExporter:
             bpy.ops.object.join()
             joined = bpy.context.view_layer.objects.active
             joined.name = name
-            compact_material_slots(joined.data)
             joined_objects.append(joined)
             return joined
 

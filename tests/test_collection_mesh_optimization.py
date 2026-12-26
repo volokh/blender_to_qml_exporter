@@ -232,7 +232,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert component.count('layers: parent.layers') >= 2
     assert re.search(
         r'materials: \[\s*mat_OptimizedMaterial\s*,'
-        r'\s*mat_OptimizedMaterial2\s*\]',
+        r'\s*mat_OptimizedMaterial2\s*,\s*_qt_balsam_default_material\s*\]',
         component), component
     assert 'objectName: "ModifierCollection"' in modifier_component
     assert not list(output.joinpath('meshes').glob('OptimizedCurve*.mesh'))
@@ -299,9 +299,9 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
 
     report = addon.validate_qt_mesh(str(optimized_sources[0]))
     assert report['meshes'][0]['lods'][0]['vertices'] > 9, report
-    assert len(report['meshes'][0]['subsets']) == 2, report
+    assert len(report['meshes'][0]['subsets']) == 3, report
     assert [subset['name'] for subset in report['meshes'][0]['subsets']] == [
-        'subset_0', 'subset_1'], report
+        'subset_0', 'subset_1', 'subset_2'], report
     assert report['meshes'][0]['subsets'][0]['levels'][0]['vertices'] >= 6, report
 
     addon.lod_settings_register()
