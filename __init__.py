@@ -2300,12 +2300,14 @@ class BalsamExporter:
             for copy in copies:
                 for material in joined_materials[len(copy.data.materials):]:
                     copy.data.materials.append(material)
-            bpy.ops.object.select_all(action='DESELECT')
-            for copy in copies:
-                copy.select_set(True)
-            bpy.context.view_layer.objects.active = copies[0]
-            bpy.ops.object.join()
-            joined = bpy.context.view_layer.objects.active
+            joined = copies[0]
+            if len(copies) > 1:
+                # Restrict the operator to temporary objects, not the user's selection.
+                with bpy.context.temp_override(
+                        object=joined, active_object=joined,
+                        selected_objects=copies, selected_editable_objects=copies):
+                    if 'FINISHED' not in bpy.ops.object.join():
+                        raise RuntimeError(f"Could not join meshes for '{name}'")
             joined.name = name
             joined_objects.append(joined)
             return joined
@@ -2363,9 +2365,6 @@ class BalsamExporter:
         mesh_objects, object_roots, object_boundaries, collection_boundaries = \
             self._collection_optimization_plan(collection, render_objects)
         blocks = []
-        selected_names = [obj.name for obj in bpy.context.selected_objects]
-        active_name = (bpy.context.view_layer.objects.active.name
-                       if bpy.context.view_layer.objects.active else None)
         with self._collection_layer_scope(collection):
             with self._joined_optimization_object(collection, mesh_objects) as joined:
                 if joined is not None:
@@ -2417,12 +2416,6 @@ class BalsamExporter:
             ]
             blocks.extend(self._apply_collection_custom_properties(
                 child, node_lines))
-        bpy.ops.object.select_all(action='DESELECT')
-        for name in selected_names:
-            if name in bpy.data.objects:
-                bpy.data.objects[name].select_set(True)
-        if active_name is not None and active_name in bpy.data.objects:
-            bpy.context.view_layer.objects.active = bpy.data.objects[active_name]
         return blocks
 
     def _optimized_object_blocks(self, obj, d, offset, instance_matrix,
@@ -2828,6 +2821,26 @@ class BalsamExporter:
         return node_blocks_
 
     def export(self):
+        context = bpy.context
+        active = context.view_layer.objects.active
+        if not self.optimize_meshes or active is None or active.mode == 'OBJECT':
+            return self._export_scene()
+
+        # A background .blend load can reopen in Edit Mode with unflushed edits.
+        mode = active.mode
+        selected = set(context.selected_objects)
+        if not bpy.ops.object.mode_set.poll() or 'FINISHED' not in bpy.ops.object.mode_set(mode='OBJECT'):
+            raise RuntimeError(f"Cannot leave {mode} mode for mesh optimization")
+        try:
+            return self._export_scene()
+        finally:
+            context.view_layer.objects.active = active
+            for obj in set(context.selected_objects) ^ selected:
+                obj.select_set(obj in selected)
+            if 'FINISHED' not in bpy.ops.object.mode_set(mode=mode):
+                raise RuntimeError(f"Could not restore {mode} mode after export")
+
+    def _export_scene(self):
         scene = bpy.context.scene
         stem = sanitize(self.qml_path.stem)
 

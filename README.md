@@ -176,7 +176,11 @@ parent QML. No forwarding bindings are added automatically.
   on all objects and collections, including collection instances. Scripts can
   use `bpy.ops.export_scene.qt_balsam(..., optimize_meshes=False)` or set
   `settings.optimize_meshes = False` when constructing `BalsamExporter`.
-  Settings without this option retain the enabled default. A nested collection with
+  Settings without this option retain the enabled default. With optimization
+  enabled, export temporarily switches to Object Mode and restores the previous
+  mode afterward, including for files opened in Edit Mode in background jobs.
+  Joins operate only on temporary copies, independently of the current selection.
+  A nested collection with
   `optimizeMeshes = false` stops optimization for that branch; branches
   containing controls, rigid bodies, cloth, lights, sounds, or animations remain
   separate to preserve their hierarchy. Collection instances are traversed and
