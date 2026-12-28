@@ -2283,7 +2283,10 @@ class BalsamExporter:
                 polygon.material_index = index
             mesh.name = f'{source.data.name}_Optimized'
             linear_matrix = world_matrix.to_3x3().to_4x4()
+            # Apply rotation/scale to the copy before joining; reflections reverse winding.
             mesh.transform(linear_matrix)
+            if linear_matrix.determinant() < 0:
+                mesh.flip_normals()
             normalize_uv_layers(mesh)
             created_meshes.append(mesh)
             copy = bpy.data.objects.new(name, mesh)

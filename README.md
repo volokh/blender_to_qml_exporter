@@ -201,6 +201,9 @@ parent QML. No forwarding bindings are added automatically.
   Rotation and non-uniform scale from every optimized object are baked into the
   temporary mesh before joining, so the resulting Model uses a common identity
   scale and child transforms cannot be distorted by the join's active object.
+  The joined Model has zero rotation and scale `(1, 1, 1)`. Negative-determinant
+  transforms also reverse the copied mesh's face winding to preserve front faces;
+  original meshes and transforms are unchanged.
   Preserved branches retain their individual instance, parent, and collection
   offset transforms. When their combined transform contains shear, additional
   transform nodes preserve the complete pose without flattening the controlled
