@@ -61,6 +61,16 @@ settings = SimpleNamespace(
     manual_lods=False,
 )
 
+shipmate = sys.modules[spec.name + '.shipmate.qt_shipmate']
+guard_exporter = addon.BalsamExporter(
+    str(Path(tempfile.gettempdir()) / 'shipmate-guard-probe.qml'), settings)
+for index, qml_type in enumerate(shipmate.SHIPMATE_CUSTOM_PROPERTIES):
+    parent = mesh(f'ShipmateGuardParent{index}')
+    node = bpy.data.objects.new(f'ShipmateGuardNode{index}', None)
+    node['qml_type'] = qml_type
+    node.parent = parent
+    assert guard_exporter._object_branch_has_nonoptimized_shipmate_node(parent), qml_type
+
 with tempfile.TemporaryDirectory(prefix='blender-global-optimize-') as tmp:
     output = Path(tmp)
     source = bpy.data.collections.new('LinkedFlag')
@@ -77,11 +87,38 @@ with tempfile.TemporaryDirectory(prefix='blender-global-optimize-') as tmp:
     instance.instance_collection = linked
     bpy.context.scene.collection.objects.link(instance)
 
+    linked_shipmate_nodes = []
+    for parent_name, node_name, qml_type in (
+            ('LinkedParent', 'LinkedMaterialSwitcher', 'Qml.MaterialSwitcher'),
+            ('LinkedRheostatParent', 'LinkedRheostat', 'Qml.Rheostat'),
+            ('LinkedAnimationParent', 'LinkedAnimation', 'Qml.PropertyAnimation')):
+        parent = mesh(parent_name)
+        node = bpy.data.objects.new(node_name, None)
+        node['qml_type'] = qml_type
+        if qml_type == 'Qml.PropertyAnimation':
+            node['property'] = 'eulerRotation'
+        node.parent = parent
+        linked_shipmate_nodes.extend((parent, node))
+    linked_object_library = output / 'linked-object.blend'
+    linked_shipmate_names = [obj.name for obj in linked_shipmate_nodes]
+    bpy.data.libraries.write(
+        str(linked_object_library), set(linked_shipmate_nodes))
+    for obj in linked_shipmate_nodes:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    with bpy.data.libraries.load(str(linked_object_library), link=True) as (_, loaded):
+        loaded.objects = linked_shipmate_names
+    linked_shipmate_nodes = loaded.objects
+    for parent, node in zip(linked_shipmate_nodes[::2], linked_shipmate_nodes[1::2]):
+        assert node.parent == parent
+        parent['self.objectName'] = f'"Current{parent.name}"'
+
     collection = bpy.data.collections.new('CollectionFlag')
     collection['optimizeMeshes'] = True
     bpy.context.scene.collection.children.link(collection)
     collection.objects.link(mesh('CollectionMeshA'))
     collection.objects.link(mesh('CollectionMeshB'))
+    for parent in linked_shipmate_nodes[::2]:
+        collection.objects.link(parent)
     nested = bpy.data.collections.new('NestedFlag')
     nested['optimizeMeshes'] = True
     nested.objects.link(mesh('NestedMeshA'))
@@ -110,8 +147,19 @@ with tempfile.TemporaryDirectory(prefix='blender-global-optimize-') as tmp:
 
     settings.optimize_meshes = True
     enabled = output / 'enabled'
-    assert addon.BalsamExporter(str(enabled / 'Scene.qml'), settings).export() == {'FINISHED'}
+    exporter = addon.BalsamExporter(str(enabled / 'Scene.qml'), settings)
+    assert exporter.export() == {'FINISHED'}
     check_optimized(enabled)
+    qml = read_output(enabled)
+    for parent_name in (
+            'LinkedParent', 'LinkedRheostatParent', 'LinkedAnimationParent'):
+        assert f'objectName: "Current{parent_name}"' in qml, qml
+        assert f'objectName: "{parent_name}"' not in qml, qml
+    assert 'LM.MaterialSwitcher {' in qml, qml
+    assert 'LM.RheostatButton {' in qml, qml
+    assert 'LM.PropertyAnimation {' in qml, qml
+    assert 'objectName: "LinkedMeshA"' not in qml, qml
+    assert list((enabled / 'meshes').rglob('CollectionFlag_OptimizedMesh.mesh'))
     del settings.optimize_meshes
     default = output / 'default'
     assert addon.BalsamExporter(str(default / 'Scene.qml'), settings).export() == {'FINISHED'}

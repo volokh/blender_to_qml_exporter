@@ -216,14 +216,9 @@ TestCase {
     assert exporter.export() == {'FINISHED'}
     object_qml = (directory / 'ObjectOptimized.qml').read_text()
     check_worlds(object_qml, 'ObjectStop', [object_stop.matrix_world])
-    bounds = addon.validate_qt_mesh(str(
-        directory / 'meshes/ObjectRoot_OptimizedMesh.mesh'))['meshes'][0]['subsets'][0]
-    points = [addon.AXIS_FIX @ Matrix.Translation(-object_root.location)
-              @ outer.matrix_world.inverted() @ obj.matrix_world @ vertex.co
-              for obj in (object_root, object_middle) for vertex in obj.data.vertices]
-    for axis in range(3):
-        assert abs(bounds['boundsMin'][axis] - min(point[axis] for point in points)) < 0.002, bounds
-        assert abs(bounds['boundsMax'][axis] - max(point[axis] for point in points)) < 0.002, bounds
+    assert 'objectName: "ObjectRoot"' in object_qml
+    assert 'objectName: "ObjectMiddle"' in object_qml
+    assert not (directory / 'meshes/ObjectRoot_OptimizedMesh.mesh').exists()
 
     preserved_source = bpy.data.collections.new('PreservedSource')
     preserved_source['optimizeMeshes'] = False

@@ -639,6 +639,16 @@ def renderable_collection_objects(collection):
     return objects
 
 
+def has_linked_object_ancestor(obj):
+    parent = obj.parent
+    while parent is not None:
+        if (parent.library is not None
+                or getattr(parent, 'override_library', None) is not None):
+            return True
+        parent = parent.parent
+    return False
+
+
 def custom_property_value(value):
     if isinstance(value, IDPropertyGroup):
         return {key: custom_property_value(item) for key, item in value.items()}
@@ -1372,7 +1382,9 @@ class BalsamExporter:
 
         # Apply the same filter to top-level objects and all recursive children,
         # before writing meshes, materials, custom components or physics bodies.
-        if obj.hide_render or (render_objects is not None and obj not in render_objects):
+        if (obj.hide_render or (render_objects is not None
+                and obj not in render_objects
+                and not has_linked_object_ancestor(obj))):
             return []
         if (self.optimize_meshes and object_optimize_meshes(obj) is True
                 and obj not in self._optimizing_object_roots):

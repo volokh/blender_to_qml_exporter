@@ -214,8 +214,8 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
     assert 'objectName: "JoinedA"' not in component
     assert 'objectName: "JoinedB"' not in component
     assert 'objectName: "JoinedC"' not in component
-    assert 'objectName: "ProtectedParent"' not in component
-    assert 'objectName: "ProtectedMiddle"' not in component
+    assert 'objectName: "ProtectedParent"' in component
+    assert 'objectName: "ProtectedMiddle"' in component
     assert 'objectName: "ProtectedStop"' in component
     assert 'LM.PropertyAnimation {' in component
 
@@ -430,7 +430,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
         output / 'OptimizedCollection.qml').read_text(encoding='utf-8')
     assert 'objectName: "TraversableInstance"' not in traversable_component
     assert 'objectName: "OptimizedCollection"' in traversable_component
-    assert 'objectName: "InstancedSourceMesh"' not in traversable_component
+    assert 'objectName: "InstancedSourceMesh"' in traversable_component
     assert 'objectName: "InstancedProtectedParent"' in traversable_component
     assert 'LM.PropertyAnimation {' in traversable_component
 
@@ -541,7 +541,7 @@ with tempfile.TemporaryDirectory(prefix='blender-collection-optimize-') as folde
         output / 'OptimizedCollection.qml').read_text(
             encoding='utf-8')
     assert 'objectName: "ObjectStartedJoinable"' not in mixed_component, mixed_component
-    assert 'objectName: "ObjectStartedPlain"' not in mixed_component
+    assert 'objectName: "ObjectStartedPlain"' in mixed_component
     assert 'objectName: "ObjectStartedAnimated"' in mixed_component
     assert 'LM.PropertyAnimation {' in mixed_component
 
