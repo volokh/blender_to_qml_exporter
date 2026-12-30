@@ -2065,8 +2065,10 @@ class BalsamExporter:
 
         def visit_instance_member(member, prefix, context):
             if member.instance_collection is not None:
-                if collection_optimize_meshes(
-                        member.instance_collection) is False:
+                # Instance children belong to the instance transform, not to the
+                # collection. Keep the instance when flattening would lose them.
+                if (any(not child.hide_render for child in member.children)
+                        or collection_optimize_meshes(member.instance_collection) is False):
                     boundaries.append((member, prefix, context))
                     return True
                 member_matrix = (
@@ -2113,6 +2115,11 @@ class BalsamExporter:
                 boundaries.append((current, Matrix.Identity(4), context))
                 return
             if current.instance_collection is not None:
+                if any(not child.hide_render for child in current.children):
+                    if current is obj:
+                        return False
+                    boundaries.append((current, Matrix.Identity(4), context))
+                    return True
                 if collection_optimize_meshes(
                         current.instance_collection) is False:
                     boundaries.append((current, Matrix.Identity(4), context))
@@ -2151,8 +2158,8 @@ class BalsamExporter:
                 if child.hide_render:
                     continue
                 if child.instance_collection is not None:
-                    if collection_optimize_meshes(
-                            child.instance_collection) is False:
+                    if (any(not nested.hide_render for nested in child.children)
+                            or collection_optimize_meshes(child.instance_collection) is False):
                         boundaries.append((child, Matrix.Identity(4), context))
                         continue
                     instance_matrix = (
