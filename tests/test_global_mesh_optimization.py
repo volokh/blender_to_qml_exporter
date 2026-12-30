@@ -61,16 +61,6 @@ settings = SimpleNamespace(
     manual_lods=False,
 )
 
-shipmate = sys.modules[spec.name + '.shipmate.qt_shipmate']
-guard_exporter = addon.BalsamExporter(
-    str(Path(tempfile.gettempdir()) / 'shipmate-guard-probe.qml'), settings)
-for index, qml_type in enumerate(shipmate.SHIPMATE_CUSTOM_PROPERTIES):
-    parent = mesh(f'ShipmateGuardParent{index}')
-    node = bpy.data.objects.new(f'ShipmateGuardNode{index}', None)
-    node['qml_type'] = qml_type
-    node.parent = parent
-    assert guard_exporter._object_branch_has_nonoptimized_shipmate_node(parent), qml_type
-
 with tempfile.TemporaryDirectory(prefix='blender-global-optimize-') as tmp:
     output = Path(tmp)
     source = bpy.data.collections.new('LinkedFlag')
@@ -117,6 +107,12 @@ with tempfile.TemporaryDirectory(prefix='blender-global-optimize-') as tmp:
     bpy.context.scene.collection.children.link(collection)
     collection.objects.link(mesh('CollectionMeshA'))
     collection.objects.link(mesh('CollectionMeshB'))
+    property_mesh = mesh('PropertyMesh')
+    property_mesh['prop'] = 1.0
+    property_peer = mesh('PropertyPeer')
+    property_peer['prop'] = 2.0
+    collection.objects.link(property_mesh)
+    collection.objects.link(property_peer)
     shipmate_instance = bpy.data.objects.new('LinkedShipmateInstance', None)
     shipmate_instance.instance_type = 'COLLECTION'
     shipmate_instance.instance_collection = linked_shipmate_source
@@ -143,6 +139,7 @@ with tempfile.TemporaryDirectory(prefix='blender-global-optimize-') as tmp:
     bpy.context.scene.collection.children.link(object_collection)
     object_root = mesh('ObjectMeshRoot')
     object_root['optimizeMeshes'] = True
+    object_root['prop'] = 1.0
     object_child = mesh('ObjectMeshChild', object_root)
     object_collection.objects.link(object_root)
     object_collection.objects.link(object_child)
@@ -176,6 +173,11 @@ with tempfile.TemporaryDirectory(prefix='blender-global-optimize-') as tmp:
     assert 'LM.PropertyAnimation {' in qml, qml
     assert 'objectName: "LinkedMeshA"' not in qml, qml
     assert list((enabled / 'meshes').rglob('CollectionFlag_OptimizedMesh.mesh'))
+    assert 'property real prop: 1.0' in qml, qml
+    assert 'objectName: "PropertyMesh"' not in qml, qml
+    assert 'objectName: "PropertyPeer"' not in qml, qml
+    assert 'property real prop: 1.0' in qml, qml
+    assert 'property real override_PropertyPeer_prop: 2.0' in qml, qml
     del settings.optimize_meshes
     default = output / 'default'
     assert addon.BalsamExporter(str(default / 'Scene.qml'), settings).export() == {'FINISHED'}

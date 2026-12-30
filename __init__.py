@@ -2044,6 +2044,28 @@ class BalsamExporter:
                 result.extend(self._mesh_branch_objects(child))
         return result
 
+    def _optimization_source_properties(self, source_objects):
+        merged = {}
+        for item in source_objects:
+            source = item[0]
+            for key, value in self._object_custom_properties(source).items():
+                if key == 'optimizeMeshes':
+                    continue
+                if key not in merged or (
+                        type(merged[key]) is type(value)
+                        and merged[key] == value):
+                    merged[key] = value
+                    continue
+                property_name = key[5:] if key.startswith('self.') else key
+                alias = f'override_{sanitize(source.name)}_{sanitize(property_name)}'
+                suffix = 2
+                base_alias = alias
+                while alias in merged:
+                    alias = f'{base_alias}_{suffix}'
+                    suffix += 1
+                merged[alias] = value
+        return merged
+
     def _object_optimization_plan(self, obj, instance_context=()):
         if obj.type not in MESH_EXPORT_OBJECT_TYPES | {'EMPTY'}:
             return None
@@ -2100,12 +2122,9 @@ class BalsamExporter:
         def current_can_join(current):
             if current.hide_render or current.type not in MESH_EXPORT_OBJECT_TYPES:
                 return False
-            properties = dict(self._object_custom_properties(current))
-            properties.pop('optimizeMeshes', None)
-            properties.pop('Node.layers', None)
             return not (get_rigid_body(current) is not None
                         or cloth_modifier(current) is not None
-                        or current.animation_data or properties)
+                        or current.animation_data)
 
         def visit(current, context):
             if current.hide_render:
@@ -2412,6 +2431,10 @@ class BalsamExporter:
         with self._collection_layer_scope(collection):
             with self._joined_optimization_object(collection, mesh_objects) as joined:
                 if joined is not None:
+                    source_properties = (
+                        self._optimization_source_properties(mesh_objects) or {})
+                    for key, value in source_properties.items():
+                        set_custom_property(joined, key, value)
                     blocks.extend(self._obj_qml(
                         joined, d=tabs, offset=offset,
                         instance_matrix=instance_matrix,
@@ -2506,9 +2529,10 @@ class BalsamExporter:
                 reference_parent_matrix if reference_parent_matrix is not None
                 else (export_parent_matrix if export_parent_matrix is not None
                       else Matrix.Identity(4))) @ joined_local
-            for key, value in self._object_custom_properties(obj).items():
-                if key != 'optimizeMeshes':
-                    set_custom_property(joined, key, value)
+            source_properties = (
+                self._optimization_source_properties(source_objects) or {})
+            for key, value in source_properties.items():
+                set_custom_property(joined, key, value)
             blocks.extend(self._obj_qml(
                 joined, d=d, offset=offset, instance_matrix=instance_matrix,
                 export_parent_matrix=export_parent_matrix,
