@@ -643,7 +643,8 @@ def has_linked_object_ancestor(obj):
     parent = obj.parent
     while parent is not None:
         if (parent.library is not None
-                or getattr(parent, 'override_library', None) is not None):
+                or getattr(parent, 'override_library', None) is not None
+                or parent.instance_collection is not None):
             return True
         parent = parent.parent
     return False
@@ -874,7 +875,7 @@ class BalsamExporter:
         try:
             if properties or effective_targets:
                 for member in instance.instance_collection.all_objects:
-                    self._object_property_sources.setdefault(
+                    member_properties = self._object_property_sources.get(
                         member, custom_properties(member))
                     if member.instance_type == 'COLLECTION' and member.instance_collection:
                         source = custom_properties(member)
@@ -883,6 +884,20 @@ class BalsamExporter:
                         self._instance_property_sources[member] = source
                     overrides = dict(global_properties)
                     overrides.update(effective_targets.get(member.name, {}))
+                    merged_properties = dict(member_properties)
+                    object_name_overrides = {
+                        key: value
+                        for key, value in effective_targets.get(
+                            member.name, {}).items()
+                        if key in {'objectName', 'self.objectName'}
+                    }
+                    for key in object_name_overrides:
+                        if key.startswith('self.'):
+                            merged_properties.pop(key[5:], None)
+                        else:
+                            merged_properties.pop(f'self.{key}', None)
+                    merged_properties.update(object_name_overrides)
+                    self._object_property_sources[member] = merged_properties
                     original = {key: custom_property_value(member[key])
                                 for key in overrides if key in member}
                     saved.append((member, original, overrides))
@@ -2184,13 +2199,20 @@ class BalsamExporter:
                         child, prefix, instance_contents, preserve_roots,
                         instance_context)
             for obj in current.objects:
-                detached_instance = (
-                    obj.instance_collection is not None
-                    and obj.parent is not None
-                    and obj.parent.name not in current.objects)
+                parent_instance = (
+                    obj.parent if obj.parent is not None
+                    and obj.parent.instance_collection is not None else None)
+                detached_parent = (
+                    obj.parent is not None
+                    and (parent_instance is not None
+                         or obj.parent.name not in current.objects))
                 if (obj.hide_render
-                        or (obj.parent is not None and not detached_instance)):
+                        or (obj.parent is not None and not detached_parent)):
                     continue
+                member_context = instance_context
+                if (parent_instance is not None
+                        and parent_instance not in member_context):
+                    member_context += (parent_instance,)
                 if obj.instance_collection is not None:
                     setting = collection_optimize_meshes(obj.instance_collection)
                     instance_matrix = (
@@ -2200,19 +2222,19 @@ class BalsamExporter:
                         visit_collection(
                             obj.instance_collection, instance_matrix, True,
                             preserve_roots=setting is False,
-                            instance_context=instance_context + (obj,))
+                            instance_context=member_context + (obj,))
                     continue
                 if not instance_contents and obj not in render_objects:
                     continue
                 if preserve_roots:
-                    object_roots.append((obj, prefix, instance_context))
+                    object_roots.append((obj, prefix, member_context))
                     continue
                 if object_optimize_meshes(obj) is False:
-                    object_roots.append((obj, prefix, instance_context))
+                    object_roots.append((obj, prefix, member_context))
                     continue
-                plan = self._object_optimization_plan(obj, instance_context)
+                plan = self._object_optimization_plan(obj, member_context)
                 if plan is None:
-                    object_roots.append((obj, prefix, instance_context))
+                    object_roots.append((obj, prefix, member_context))
                     continue
                 planned_sources, planned_boundaries = plan
                 mesh_objects.extend(

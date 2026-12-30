@@ -99,26 +99,40 @@ with tempfile.TemporaryDirectory(prefix='blender-global-optimize-') as tmp:
             node['property'] = 'eulerRotation'
         node.parent = parent
         linked_shipmate_nodes.extend((parent, node))
+    linked_shipmate_source = bpy.data.collections.new('LinkedShipmateSource')
+    for obj in linked_shipmate_nodes:
+        linked_shipmate_source.objects.link(obj)
     linked_object_library = output / 'linked-object.blend'
-    linked_shipmate_names = [obj.name for obj in linked_shipmate_nodes]
     bpy.data.libraries.write(
-        str(linked_object_library), set(linked_shipmate_nodes))
+        str(linked_object_library), {linked_shipmate_source})
     for obj in linked_shipmate_nodes:
         bpy.data.objects.remove(obj, do_unlink=True)
+    bpy.data.collections.remove(linked_shipmate_source)
     with bpy.data.libraries.load(str(linked_object_library), link=True) as (_, loaded):
-        loaded.objects = linked_shipmate_names
-    linked_shipmate_nodes = loaded.objects
-    for parent, node in zip(linked_shipmate_nodes[::2], linked_shipmate_nodes[1::2]):
-        assert node.parent == parent
-        parent['self.objectName'] = f'"Current{parent.name}"'
+        loaded.collections = ['LinkedShipmateSource']
+    linked_shipmate_source = loaded.collections[0]
 
     collection = bpy.data.collections.new('CollectionFlag')
     collection['optimizeMeshes'] = True
     bpy.context.scene.collection.children.link(collection)
     collection.objects.link(mesh('CollectionMeshA'))
     collection.objects.link(mesh('CollectionMeshB'))
-    for parent in linked_shipmate_nodes[::2]:
-        collection.objects.link(parent)
+    shipmate_instance = bpy.data.objects.new('LinkedShipmateInstance', None)
+    shipmate_instance.instance_type = 'COLLECTION'
+    shipmate_instance.instance_collection = linked_shipmate_source
+    for parent_name in (
+            'LinkedParent', 'LinkedRheostatParent', 'LinkedAnimationParent'):
+        shipmate_instance[f'{parent_name}.objectName'] = f'"Current{parent_name}"'
+    collection.objects.link(shipmate_instance)
+    linked_child = bpy.data.objects.new(
+        'NestedLinkedObject', linked.objects['LinkedMeshA'].data)
+    linked_child['self.objectName'] = '"CurrentNestedLinkedObject"'
+    linked_child.parent = shipmate_instance
+    collection.objects.link(linked_child)
+    linked_child_switcher = bpy.data.objects.new(
+        'NestedLinkedMaterialSwitcher', None)
+    linked_child_switcher['qml_type'] = 'Qml.MaterialSwitcher'
+    linked_child_switcher.parent = linked_child
     nested = bpy.data.collections.new('NestedFlag')
     nested['optimizeMeshes'] = True
     nested.objects.link(mesh('NestedMeshA'))
@@ -156,6 +170,8 @@ with tempfile.TemporaryDirectory(prefix='blender-global-optimize-') as tmp:
         assert f'objectName: "Current{parent_name}"' in qml, qml
         assert f'objectName: "{parent_name}"' not in qml, qml
     assert 'LM.MaterialSwitcher {' in qml, qml
+    assert 'objectName: "CurrentNestedLinkedObject"' in qml, qml
+    assert 'objectName: "NestedLinkedObject"' not in qml, qml
     assert 'LM.RheostatButton {' in qml, qml
     assert 'LM.PropertyAnimation {' in qml, qml
     assert 'objectName: "LinkedMeshA"' not in qml, qml
