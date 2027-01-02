@@ -1742,7 +1742,13 @@ class BalsamExporter:
             if rigid_body_ is not None:
                 is_static_ = rigid_body_.type == 'PASSIVE'
                 self.uses_physics = True
-                lines = [f'{I(d)}StaticRigidBody {{' if is_static_ else f'{I(d)}DynamicRigidBody {{',
+                rigid_qml_type_ = 'StaticRigidBody' if is_static_ else 'DynamicRigidBody'
+                is_vehicle_ = obj.get('qml_type', '') == 'Qml.Vehicle'
+                print(f'rigid_qml_type: {obj.get("qml_type", "")}')
+                if is_vehicle_:
+                    rigid_qml_type_ = 'LM.FleetVehicle'
+
+                lines = [f'{I(d)}{rigid_qml_type_} {{',
                          f'{I(d + 1)}objectName: "{obj.name}"',
                          f'{I(d + 1)}position: Qt.vector3d{pos}',
                          f'{I(d + 1)}eulerRotation: Qt.vector3d{rot}',
@@ -1750,10 +1756,18 @@ class BalsamExporter:
 
                 if not is_static_:
                     lines.extend([f'{I(d + 1)}isKinematic: {"true" if rigid_body_.kinematic else "false"}',
-                                  f'{I(d + 1)}mass: {rigid_body_.mass}'
+                                  f'{I(d + 1)}mass: {rigid_body_.mass}',
                                   ])
+
                 if not rigid_body_.enabled or (is_static_ and rigid_body_.kinematic):
                     lines.extend([f'{I(d + 1)}simulationEnabled: false'])
+
+                lines.extend([f'{I(d + 1)}physicsMaterial: PhysicsMaterial {{',
+                              f'{I(d + 2)}staticFriction: {rigid_body_.friction}',
+                              f'{I(d + 2)}restitution: {rigid_body_.restitution}',
+                              f'{I(d + 2)}dynamicFriction: {rigid_body_.friction}', # TODO: how to fill it?
+                              f'{I(d + 1)}}}'
+                              ])
 
                 collision_source_ = mesh_["source"]
                 if mirror_info:
